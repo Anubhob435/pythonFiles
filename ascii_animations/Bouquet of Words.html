@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bouquet of Words</title>
+<meta name="claude:search" content="An animated three.js scene of a bouquet of carnations and lilies built from glowing floating words such as I love you in many languages. Flowers grow and bloom one by one on a dark red stage with bokeh, falling petals and a slowly orbiting camera. Drag to orbit.">
+<style>
+  :root { color-scheme: dark; box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070203; }
+  body { background: radial-gradient(ellipse at 50% 28%, #6a1a1c 0%, #2a080c 42%, #070203 100%); font-family: Georgia, "Times New Roman", serif; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #hint { position: fixed; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); text-align: center; color: rgba(255,225,215,.55); font-size: 13px; letter-spacing: .08em; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">drag to orbit · the bouquet blooms word by word</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const R = Math.random, TAU = Math.PI * 2;
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x12040a, 0.025);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+
+// ---------- textures ----------
+const WORDS = ["I love you","Je t’aime","Te amo","Ich liebe dich","Ti amo","愛してる","사랑해","我爱你","Я тебя люблю","Σ’αγαπώ","আমি তোমাকে ভালোবাসি","Seni seviyorum","Ik hou van je","Jag älskar dig","Mahal kita","Te iubesc","Kocham cię","أحبك"];
+function wordTex(txt) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.font = 'italic 30px Georgia, serif';
+  const w = g.measureText(txt).width, s = Math.min(1, 120 / w);
+  g.translate(64, 64); g.rotate((R() - .5) * .5); g.scale(s, s);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, 0, 0);
+  return new THREE.CanvasTexture(c);
+}
+const TEX = WORDS.map(wordTex);
+const pickTex = () => TEX[(R() * TEX.length) | 0];
+function radialTex(stops) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  stops.forEach(([o, col]) => gr.addColorStop(o, col));
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const glowTex = radialTex([[0, 'rgba(255,255,255,1)'], [.3, 'rgba(255,255,255,.35)'], [1, 'rgba(255,255,255,0)']]);
+const bokehTex = radialTex([[0, 'rgba(255,255,255,.15)'], [.82, 'rgba(255,255,255,.22)'], [.95, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']]);
+
+function wordPoints(pos, color, size, opacity) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  return new THREE.Points(g, new THREE.PointsMaterial({
+    map: pickTex(), color, size, transparent: true, opacity, depthWrite: false,
+    blending: THREE.AdditiveBlending, sizeAttenuation: true
+  }));
+}
+
+// ---------- flower heads (clouds of word sprites) ----------
+function carnation(color) {
+  const grp = new THREE.Group();
+  for (let k = 0; k < 3; k++) {
+    const p = [];
+    for (let i = 0; i < 700; i++) {
+      const r = Math.pow(R(), .6), a = R() * TAU;
+      const ruffle = Math.sin(a * 13 + r * 7) * .09 * r;
+      const rr = r * (1 + .25 * r) + ruffle;
+      p.push(Math.cos(a) * rr, .15 + .75 * r * r + R() * .12 + ruffle * .6, Math.sin(a) * rr);
+    }
+    grp.add(wordPoints(p, color.clone().offsetHSL(0, 0, (k - 1) * .07), .42, .95));
+  }
+  return grp;
+}
+function lily(color) {
+  const grp = new THREE.Group();
+  for (let k = 0; k < 3; k++) {
+    const p = [];
+    for (let i = 0; i < 520; i++) {
+      const petal = (R() * 6) | 0, a = petal * TAU / 6 + .2, u = R(), v = (R() * 2 - 1);
+      const lat = v * Math.sin(Math.PI * Math.pow(u, .7)) * .26;
+      const d = .08 + .8 * Math.pow(u, 1.5), y = .95 * u - .2 * u * u;
+      p.push(d * Math.cos(a) - lat * Math.sin(a), y + .05, d * Math.sin(a) + lat * Math.cos(a));
+    }
+    grp.add(wordPoints(p, color.clone().offsetHSL(0, 0, (k - 1) * .04), .4, 1));
+  }
+  return grp;
+}
+
+// ---------- bouquet ----------
+const bouquet = new THREE.Group(); scene.add(bouquet);
+const flowers = [];
+const CARN = [0xff5a3c, 0xff6f50, 0xff7a9a, 0xff9ab0];
+const LILY = [0xffffff, 0xb9a6ff];
+for (let i = 0; i < 15; i++) {
+  const a = i * 2.399, rad = i ? .5 + Math.sqrt(i) * .55 : 0;
+  const pos = new THREE.Vector3(Math.cos(a) * rad, 4.4 - rad * rad * .22 + (i % 2) * .1, Math.sin(a) * rad);
+  const isLily = i % 3 === 2;
+  const col = new THREE.Color(isLily ? LILY[i % 2] : CARN[i % 4]);
+  const head = isLily ? lily(col) : carnation(col);
+  const size = isLily ? .85 + R() * .15 : (i ? .7 + R() * .25 : 1);
+  head.position.copy(pos);
+  head.rotation.set(pos.z * .15, a, -pos.x * .15);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col, transparent: true, opacity: isLily ? .5 : .32, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.scale.set(3, 3, 1); glow.position.set(0, .5, 0); head.add(glow);
+  bouquet.add(head);
+
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, .35, 0), new THREE.Vector3(pos.x * .3, pos.y * .5, pos.z * .3), pos.clone());
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, .014, 5, false),
+    new THREE.MeshBasicMaterial({ color: 0x2aa58a, transparent: true, opacity: .85, blending: THREE.AdditiveBlending }));
+  bouquet.add(tube);
+  const sp = [], us = Array.from({ length: 120 }, R).sort();
+  us.forEach(u => { const q = curve.getPoint(u); sp.push(q.x + (R() - .5) * .14, q.y, q.z + (R() - .5) * .14); });
+  const stemWords = wordPoints(sp, 0x6fe0c0, .3, .85); bouquet.add(stemWords);
+  flowers.push({ head, size, tube, stemWords, delay: i * .6 + R() * .3, idx: tube.geometry.index.count });
+}
+// golden band + vase base
+const band = new THREE.Mesh(new THREE.TorusGeometry(.2, .05, 8, 28), new THREE.MeshBasicMaterial({ color: 0xe8b84a, transparent: true, opacity: .9 }));
+band.rotation.x = Math.PI / 2; band.position.y = .5; bouquet.add(band);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 48), new THREE.MeshBasicMaterial({ map: radialTex([[0, 'rgba(200,70,50,.75)'], [.6, 'rgba(110,25,25,.45)'], [1, 'rgba(40,5,10,0)']]), transparent: true, depthWrite: false }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+// ---------- ambience: drifting words, bokeh, falling petals ----------
+const drift = new THREE.Group(); scene.add(drift);
+for (let k = 0; k < 6; k++) {
+  const p = []; for (let i = 0; i < 70; i++) p.push((R() - .5) * 16, R() * 9, (R() - .5) * 16);
+  drift.add(wordPoints(p, 0xffd9c8, .5, .6));
+}
+const bokeh = [];
+for (let i = 0; i < 24; i++) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: bokehTex, color: new THREE.Color().setHSL(.0 + R() * .05, .7, .6), transparent: true, opacity: .1 + R() * .15, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const sc = .8 + R() * 2.2; s.scale.set(sc, sc, 1);
+  s.position.set((R() - .5) * 14, R() * 8, (R() - .5) * 10 - 2);
+  s.userData = { sp: .1 + R() * .25, ph: R() * TAU, y0: s.position.y };
+  scene.add(s); bokeh.push(s);
+}
+const N = 160, petalPos = new Float32Array(N * 3), petalVel = [];
+for (let i = 0; i < N; i++) { petalPos.set([(R() - .5) * 10, R() * 8, (R() - .5) * 10], i * 3); petalVel.push(.15 + R() * .3); }
+const petalGeo = new THREE.BufferGeometry(); petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3));
+scene.add(new THREE.Points(petalGeo, new THREE.PointsMaterial({ color: 0xffa6bc, size: .09, transparent: true, opacity: .8, depthWrite: false, blending: THREE.AdditiveBlending })));
+
+// ---------- camera control ----------
+let drag = 0, dragging = false, lastX = 0, zoomBoost = 0;
+canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; });
+canvas.addEventListener('pointerup', () => { dragging = false; canvas.style.cursor = 'grab'; });
+canvas.addEventListener('pointermove', e => { if (dragging) { drag -= (e.clientX - lastX) * .008; lastX = e.clientX; } });
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const ease = x => x * x * (3 - 2 * x);
+const clock = new THREE.Clock();
+function frame() {
+  const t = clock.getElapsedTime(), dt = Math.min(clock.getDelta(), .05);
+  flowers.forEach(f => {
+    const k1 = ease(clamp((t - f.delay) / 2, 0, 1)), k2 = ease(clamp((t - f.delay - 1.6) / 3, 0, 1));
+    f.tube.geometry.setDrawRange(0, Math.floor(f.idx * k1));
+    f.stemWords.geometry.setDrawRange(0, Math.floor(120 * k1));
+    f.head.scale.setScalar(Math.max(.001, f.size * k2));
+    f.head.visible = k2 > 0;
+    f.head.rotation.y += .002;
+  });
+  // camera: slow orbit, gentle push-in, then pull back as the bouquet completes
+  const bloom = clamp(t / 11, 0, 1);
+  const ang = t * .12 + drag, rad = 12 - 3.5 * Math.sin(Math.min(t / 9, 1) * Math.PI) - 1.5 * Math.sin(t * .25) * bloom;
+  camera.position.set(Math.sin(ang) * rad, 3.3 + Math.sin(t * .2) * .6, Math.cos(ang) * rad);
+  camera.lookAt(0, 2.6 + bloom * .4, 0);
+  drift.rotation.y = t * .03;
+  drift.position.y = Math.sin(t * .3) * .2;
+  bokeh.forEach(b => { b.position.y = b.userData.y0 + Math.sin(t * b.userData.sp + b.userData.ph) * .6; });
+  for (let i = 0; i < N; i++) {
+    petalPos[i * 3 + 1] -= petalVel[i] * .016;
+    petalPos[i * 3] += Math.sin(t + i) * .002;
+    if (petalPos[i * 3 + 1] < 0) petalPos[i * 3 + 1] = 8;
+  }
+  petalGeo.attributes.position.needsUpdate = true;
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>

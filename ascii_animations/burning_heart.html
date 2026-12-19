@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Burning Heart of Words 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,500;1,500&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #060102;
+      font-family: 'Inter', sans-serif;
+      color: #ffece6;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.14);
+      height: 5px;
+      border-radius: 999px;
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ff7b47;
+      box-shadow: 0 0 12px rgba(255, 110, 48, 0.9);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    .glass-panel {
+      background: rgba(20, 4, 6, 0.62);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 145, 100, 0.18);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+    }
+
+    .title-serif {
+      font-family: 'Playfair Display', serif;
+    }
+
+    @keyframes pulse-rec {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    .rec-dot {
+      animation: pulse-rec 1.1s infinite ease-in-out;
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full glass-panel text-xs sm:text-sm text-orange-100 pointer-events-none opacity-0 transition-opacity duration-300">
+    Message
+  </div>
+
+  <!-- Top-Left Title Badge -->
+  <div id="header-badge" class="fixed top-4 left-4 z-20 pointer-events-none transition-opacity duration-300">
+    <div class="glass-panel rounded-2xl px-4 py-2.5 inline-flex items-center gap-3">
+      <div class="w-2.5 h-2.5 rounded-full bg-orange-400 shadow-[0_0_12px_#fb923c]"></div>
+      <div>
+        <h1 class="title-serif text-sm sm:text-base tracking-wide text-orange-50 leading-tight">Burning Heart of Words</h1>
+        <p class="text-[10px] sm:text-[11px] text-orange-200/70 tracking-wider uppercase">Multilingual Flame &amp; Rose Typography</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Right Quick Actions -->
+  <div class="fixed top-4 right-4 z-30 flex items-center gap-2">
+    <button id="btn-show-ui" class="hidden glass-panel hover:bg-orange-950/60 text-orange-100 text-xs px-3.5 py-2 rounded-full transition cursor-pointer">
+      Show UI
+    </button>
+    <div id="top-actions" class="flex items-center gap-2 transition-opacity duration-300">
+      <button id="btn-hide-ui" class="glass-panel hover:bg-orange-950/60 text-orange-100/90 text-xs px-3 py-2 rounded-full transition cursor-pointer">
+        Hide UI
+      </button>
+      <button id="btn-toggle-panel" title="Toggle Controls" class="glass-panel hover:bg-orange-950/60 text-orange-100 p-2 rounded-full transition cursor-pointer flex items-center justify-center">
+        <svg id="icon-chevron" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 transition-transform duration-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Collapsible Glassmorphic Control Panel -->
+  <aside id="control-panel" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-80 z-20 glass-panel rounded-2xl p-4 transition-all duration-300 max-h-[82vh] overflow-y-auto">
+    <!-- Sequence Timeline -->
+    <div class="mb-3.5">
+      <div class="flex items-center justify-between text-xs text-orange-100/80 mb-1.5">
+        <span class="font-medium tracking-wide">Assembly &amp; Bloom</span>
+        <span id="bloom-percent" class="font-mono text-orange-300">0%</span>
+      </div>
+      <input id="bloom-slider" type="range" min="0" max="100" step="0.1" value="0" class="w-full cursor-pointer mb-2.5" />
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="btn-play-pause" class="bg-orange-500/25 hover:bg-orange-500/40 border border-orange-400/30 text-orange-50 text-xs font-medium py-2 px-2 rounded-xl transition cursor-pointer">
+          <span id="play-pause-label">Pause</span>
+        </button>
+        <button id="btn-replay" class="bg-white/10 hover:bg-white/15 border border-white/10 text-orange-100 text-xs font-medium py-2 px-2 rounded-xl transition cursor-pointer">
+          Replay
+        </button>
+        <button id="btn-flare" class="bg-red-500/30 hover:bg-red-500/50 border border-red-400/35 text-amber-100 text-xs font-medium py-2 px-2 rounded-xl transition cursor-pointer">
+          Flare
+        </button>
+      </div>
+    </div>
+
+    <div class="h-px bg-white/10 my-3"></div>
+
+    <!-- Camera Presets -->
+    <div class="mb-3.5">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-medium text-orange-100/80 tracking-wide">Camera Views</span>
+        <label class="inline-flex items-center gap-1.5 text-[11px] text-orange-200/80 cursor-pointer">
+          <input id="chk-autorotate" type="checkbox" checked class="accent-orange-400 rounded cursor-pointer" />
+          Auto-Rotate
+        </label>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button data-preset="full" class="cam-preset bg-white/10 hover:bg-orange-500/30 border border-white/10 text-[11px] text-orange-50 py-1.5 px-2 rounded-xl transition cursor-pointer">
+          Full Heart
+        </button>
+        <button data-preset="roses" class="cam-preset bg-white/10 hover:bg-orange-500/30 border border-white/10 text-[11px] text-orange-50 py-1.5 px-2 rounded-xl transition cursor-pointer">
+          Rose Garland
+        </button>
+        <button data-preset="flames" class="cam-preset bg-white/10 hover:bg-orange-500/30 border border-white/10 text-[11px] text-orange-50 py-1.5 px-2 rounded-xl transition cursor-pointer">
+          Word Flames
+        </button>
+      </div>
+    </div>
+
+    <div class="h-px bg-white/10 my-3"></div>
+
+    <!-- Custom Phrases -->
+    <div class="mb-3.5">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-xs font-medium text-orange-100/80 tracking-wide">Custom Phrases</span>
+        <label class="inline-flex items-center gap-1.5 text-[11px] text-orange-200/75 cursor-pointer">
+          <input id="chk-exclusive" type="checkbox" class="accent-orange-400 rounded cursor-pointer" />
+          Exclusive
+        </label>
+      </div>
+      <div class="flex gap-1.5">
+        <input id="custom-text-input" type="text" placeholder="e.g. Eternal, My Flame, Always" class="flex-1 min-w-0 bg-black/40 border border-white/15 focus:border-orange-400/60 rounded-xl px-2.5 py-1.5 text-xs text-orange-50 placeholder-orange-200/35 outline-none select-text" style="user-select: text;" />
+        <button id="btn-apply-text" class="bg-orange-500/30 hover:bg-orange-500/50 border border-orange-400/35 text-orange-50 text-xs font-medium px-3 py-1.5 rounded-xl transition cursor-pointer shrink-0">
+          Apply
+        </button>
+      </div>
+    </div>
+
+    <div class="h-px bg-white/10 my-3"></div>
+
+    <!-- Video Recording -->
+    <div class="flex items-center justify-between gap-2">
+      <button id="btn-record" class="flex-1 bg-gradient-to-r from-orange-600/75 to-red-700/75 hover:from-orange-500/85 hover:to-red-600/85 border border-orange-400/35 text-white text-xs font-medium py-2 px-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-2">
+        <span id="rec-indicator" class="w-2 h-2 rounded-full bg-amber-200 hidden rec-dot"></span>
+        <span id="rec-label">Record Video (.webm)</span>
+      </button>
+      <span id="rec-timer" class="hidden font-mono text-xs text-orange-300 bg-black/40 px-2.5 py-2 rounded-xl border border-orange-400/20">00:00</span>
+    </div>
+  </aside>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    // =========================================================================
+    // 1. MULTILINGUAL PHRASES & STATE
+    // =========================================================================
+    const DEFAULT_PHRASES = [
+      'I love you',
+      "Je t'aime",
+      'Te amo',
+      '사랑합니다',
+      '愛してる',
+      "Σ' αγαπώ",
+      'Ich liebe dich',
+      'Kocham cię',
+      'Szeretlek',
+      'Ti amo',
+      'Я тебя люблю',
+      'Eu te amo',
+      'আমি তোমায় ভালোবাসি',
+      'मैं तुमसे प्यार करता हूँ',
+      'أحبك',
+      'Seni seviyorum',
+      'Ik hou van jou',
+      'Jag älskar dig',
+      'Te quiero',
+      'Mahal kita',
+      '我爱你',
+      'Aishiteru'
+    ];
+
+    let activePhrases = [...DEFAULT_PHRASES];
+
+    const state = {
+      isPlaying: true,
+      bloomProgress: 0,      // 0 = scrambled words, 1 = burning heart + full roses
+      bloomDuration: 15.0,   // seconds
+      flare: 0,              // temporary flame surge on Space / Flare button
+      autoRotate: true,
+      uiHidden: false,
+      panelCollapsed: false,
+      cameraTransition: null
+    };
+
+    const smoothstep = (e0, e1, x) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0 + 1e-6)));
+      return t * t * (3 - 2 * t);
+    };
+
+    const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+
+    function heartbeatPulse(t) {
+      const phase = (t * 0.72) % 1.0;
+      const lub = Math.exp(-Math.pow((phase - 0.14) / 0.07, 2));
+      const dub = 0.55 * Math.exp(-Math.pow((phase - 0.30) / 0.06, 2));
+      return lub + dub;
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => (el.style.opacity = '0'), 2600);
+    }
+
+    // =========================================================================
+    // 2. PROCEDURAL TYPOGRAPHY CANVAS TEXTURES
+    // =========================================================================
+    function createTypographyTexture({
+      width = 1024,
+      height = 1024,
+      colors = ['#ff3b30', '#ff6b4a', '#ffaa64'],
+      fontSizeRange = [20, 34],
+      density = 220,
+      glowColor = 'rgba(255, 80, 40, 0.85)',
+      glowBlur = 9,
+      orderedRows = false,
+      phrases = activePhrases
+    } = {}) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = glowBlur;
+
+      if (orderedRows) {
+        const cols = 10;
+        const rows = 26;
+        for (let c = 0; c < cols; c++) {
+          for (let r = 0; r < rows; r++) {
+            const phrase = phrases[Math.floor(Math.random() * phrases.length)];
+            const size = fontSizeRange[0] + Math.random() * (fontSizeRange[1] - fontSizeRange[0]);
+            ctx.font = `500 ${size}px "Inter", sans-serif`;
+            ctx.fillStyle = colors[Math.floor(Math.random() * colors.length)];
+            const x = (c + 0.5) * (width / cols) + (Math.random() - 0.5) * 16;
+            const y = (r + 0.5) * (height / rows) + (Math.random() - 0.5) * 10;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate((Math.random() - 0.5) * 0.14);
+            ctx.fillText(phrase, 0, 0);
+            ctx.restore();
+          }
+        }
+      } else {
+        for (let i = 0; i < density; i++) {
+          const phrase = phrases[Math.floor(Math.random() * phrases.length)];
+          const size = fontSizeRange[0] + Math.random() * (fontSizeRange[1] - fontSizeRange[0]);
+          const weight = Math.random() > 0.45 ? '600' : '400';
+          ctx.font = `${weight} ${size}px "Inter", "Segoe UI", sans-serif`;
+          ctx.fillStyle = colors[Math.floor(Math.random() * colors.length)];
+          const x = Math.random() * width;
+          const y = Math.random() * height;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate((Math.random() - 0.5) * 0.30);
+          ctx.globalAlpha = 0.65 + Math.random() * 0.35;
+          ctx.fillText(phrase, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 8;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function createSinglePhraseTexture(phrase, color = '#ffaa64') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, 512, 128);
+      ctx.font = '600 44px "Inter", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(phrase, 256, 64);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function createSoftCircleTexture(innerColor, outerColor) {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+      g.addColorStop(0, innerColor);
+      g.addColorStop(0.5, innerColor);
+      g.addColorStop(1, outerColor);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createFloorTexture() {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const g = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2);
+      g.addColorStop(0, 'rgba(42, 8, 6, 0.50)');
+      g.addColorStop(0.45, 'rgba(20, 3, 4, 0.80)');
+      g.addColorStop(0.85, 'rgba(6, 1, 2, 0.96)');
+      g.addColorStop(1, 'rgba(6, 1, 2, 1.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // =========================================================================
+    // 3. SCENE, CAMERA, RENDERER & POST-PROCESSING
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#060102');
+    scene.fog = new THREE.FogExp2('#0b0203', 0.026);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 150);
+    camera.position.set(0, 5.2, 15.8);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.target.set(0, 4.6, 0);
+    controls.minDistance = 4.2;
+    controls.maxDistance = 28;
+    controls.maxPolarAngle = Math.PI * 0.51;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.5;
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.82,
+      0.58,
+      0.22
+    );
+    composer.addPass(bloomPass);
+
+    // Moody obsidian-ember horizon dome
+    const backdropUniforms = {
+      uColorTop: { value: new THREE.Color('#080102') },
+      uColorHorizon: { value: new THREE.Color('#661408') },
+      uColorBottom: { value: new THREE.Color('#050101') },
+      uFlicker: { value: 1.0 }
+    };
+    const backdropDome = new THREE.Mesh(
+      new THREE.SphereGeometry(65, 32, 32),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: backdropUniforms,
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColorTop;
+          uniform vec3 uColorHorizon;
+          uniform vec3 uColorBottom;
+          uniform float uFlicker;
+          varying vec3 vWorldPos;
+          void main() {
+            float h = normalize(vWorldPos).y;
+            float band = exp(-pow((h - 0.16) * 4.8, 2.0));
+            vec3 base = mix(uColorBottom, uColorTop, smoothstep(-0.2, 0.6, h));
+            vec3 col = mix(base, uColorHorizon, band * 0.85 * uFlicker);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      })
+    );
+    scene.add(backdropDome);
+
+    // Semi-transparent floor for subtle mirrored reflection
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(52, 52),
+      new THREE.MeshBasicMaterial({ map: createFloorTexture(), transparent: true, depthWrite: false })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.y = 0.01;
+    floorMesh.renderOrder = 2;
+    scene.add(floorMesh);
+
+    // =========================================================================
+    // 4. SHARED TYPOGRAPHY MATERIAL PALETTE
+    // =========================================================================
+    const materials = {};
+    const trackedMaterials = [];
+
+    function cloneTrackedMaterial(key) {
+      const base = materials[key];
+      const mat = base.clone();
+      trackedMaterials.push({ key, mat, baseOpacity: base.opacity });
+      return mat;
+    }
+
+    const TEX_CONFIGS = {
+      heart: {
+        colors: ['#ff2a3c', '#ff5a36', '#ff8c42', '#ff1744', '#ffd0a1'],
+        glowColor: 'rgba(255, 55, 25, 0.9)',
+        density: 320,
+        fontSizeRange: [20, 34]
+      },
+      heartGlow: {
+        colors: ['#ffaa33', '#ff6e24', '#ffe08a', '#ff3d1f'],
+        glowColor: 'rgba(255, 130, 30, 0.95)',
+        density: 210,
+        fontSizeRange: [20, 30]
+      },
+      roseOuter: {
+        colors: ['#d91e41', '#ff385c', '#a8102d', '#ff647f'],
+        glowColor: 'rgba(235, 35, 70, 0.85)',
+        density: 185,
+        fontSizeRange: [22, 34]
+      },
+      roseInner: {
+        colors: ['#ff6b8b', '#ff9eb5', '#ffd6e0', '#ff476c'],
+        glowColor: 'rgba(255, 105, 145, 0.9)',
+        density: 175,
+        fontSizeRange: [22, 34]
+      },
+      roseWarm: {
+        colors: ['#ff5e4d', '#ff8c6b', '#ffc4ad', '#ff3838'],
+        glowColor: 'rgba(255, 95, 70, 0.85)',
+        density: 180,
+        fontSizeRange: [22, 34]
+      },
+      stem: {
+        colors: ['#2dd496', '#10b981', '#6ee7b7', '#059669'],
+        glowColor: 'rgba(30, 210, 140, 0.8)',
+        orderedRows: true,
+        fontSizeRange: [18, 28]
+      }
+    };
+
+    function initMaterials() {
+      const makeMat = (map, opacity) =>
+        new THREE.MeshBasicMaterial({
+          map,
+          transparent: true,
+          opacity,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+
+      materials.heart = makeMat(createTypographyTexture(TEX_CONFIGS.heart), 0.94);
+      materials.heartGlow = makeMat(createTypographyTexture(TEX_CONFIGS.heartGlow), 0.62);
+      materials.roseOuter = makeMat(createTypographyTexture(TEX_CONFIGS.roseOuter), 0.92);
+      materials.roseInner = makeMat(createTypographyTexture(TEX_CONFIGS.roseInner), 0.95);
+      materials.roseWarm = makeMat(createTypographyTexture(TEX_CONFIGS.roseWarm), 0.92);
+      materials.stem = makeMat(createTypographyTexture(TEX_CONFIGS.stem), 0.88);
+      materials.leaf = makeMat(materials.stem.map, 0.85);
+    }
+
+    initMaterials();
+
+    // Cached single-phrase textures for flame words & assembly swarm
+    let phraseTexPool = [];
+    function rebuildPhraseTexturePool() {
+      phraseTexPool.forEach((t) => t.dispose());
+      const count = Math.min(24, activePhrases.length);
+      phraseTexPool = [];
+      for (let i = 0; i < count; i++) {
+        phraseTexPool.push(createSinglePhraseTexture(activePhrases[i], '#ffffff'));
+      }
+    }
+    rebuildPhraseTexturePool();
+
+    function regenerateAllTypography() {
+      const oldMaps = Object.values(materials).map((m) => m.map);
+      for (const [key, cfg] of Object.entries(TEX_CONFIGS)) {
+        const tex = createTypographyTexture({ ...cfg, phrases: activePhrases });
+        materials[key].map = tex;
+        materials[key].needsUpdate = true;
+      }
+      materials.leaf.map = materials.stem.map;
+      materials.leaf.needsUpdate = true;
+
+      for (const entry of trackedMaterials) {
+        entry.mat.map = materials[entry.key].map;
+        entry.mat.needsUpdate = true;
+      }
+
+      rebuildPhraseTexturePool();
+      if (typeof rebuildWordSwarms === 'function') rebuildWordSwarms();
+
+      oldMaps.forEach((t) => t && t.dispose && t.dispose());
+    }
+
+    // =========================================================================
+    // 5. PARAMETRIC 3D HEART & BOTANICAL GEOMETRIES
+    // =========================================================================
+    function heartOutline(u, scale = 0.215) {
+      const x = 16 * Math.pow(Math.sin(u), 3);
+      const y =
+        13 * Math.cos(u) -
+        5 * Math.cos(2 * u) -
+        2 * Math.cos(3 * u) -
+        Math.cos(4 * u);
+      return { x: x * scale, y: (y + 2.2) * scale };
+    }
+
+    function createHeartSurfaceGeometry(uSegs = 64, vSegs = 28, inflation = 1.65) {
+      const geo = new THREE.BufferGeometry();
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+
+      for (let i = 0; i <= uSegs; i++) {
+        const uFrac = i / uSegs;
+        const u = uFrac * Math.PI * 2;
+        const { x: hx, y: hy } = heartOutline(u);
+        const pinch = Math.pow(Math.max(0.12, Math.min(1.0, (hy + 2.8) / 5.8)), 0.42);
+        const thickness = inflation * pinch;
+
+        for (let j = 0; j <= vSegs; j++) {
+          const vFrac = j / vSegs;
+          const v = -Math.PI * 0.495 + vFrac * Math.PI * 0.99;
+          const cv = Math.pow(Math.max(0.0, Math.cos(v)), 0.85);
+          const sv = Math.sin(v);
+
+          positions.push(hx * cv, hy * cv, thickness * sv);
+          uvs.push(uFrac * 3.0, vFrac * 1.4);
+        }
+      }
+
+      for (let i = 0; i < uSegs; i++) {
+        for (let j = 0; j < vSegs; j++) {
+          const a = i * (vSegs + 1) + j;
+          const b = (i + 1) * (vSegs + 1) + j;
+          const c = (i + 1) * (vSegs + 1) + (j + 1);
+          const d = i * (vSegs + 1) + (j + 1);
+          indices.push(a, b, d, b, c, d);
+        }
+      }
+
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createRosePetalGeometry(width, height) {
+      const geo = new THREE.PlaneGeometry(width, height, 8, 10);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        let y = pos.getY(i) + height / 2;
+        const v = y / height;
+        const u = x / (width / 2);
+        x *= 0.35 + 0.85 * Math.sin(v * Math.PI * 0.72);
+        const cup = -0.18 * (u * u) * Math.sin(v * Math.PI);
+        const curl = -0.26 * Math.pow(v, 2.2) * (0.65 + 0.35 * (1 - u * u));
+        pos.setXYZ(i, x, y, cup + curl);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createLeafGeometry(width, length) {
+      const geo = new THREE.PlaneGeometry(width, length, 4, 12);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        let y = pos.getY(i) + length / 2;
+        const v = y / length;
+        x *= Math.max(0.05, Math.sin(v * Math.PI * 0.92));
+        pos.setXYZ(i, x, y, 0.55 * Math.pow(v, 1.8));
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const heartGeo = createHeartSurfaceGeometry();
+    const rosePetalGeo = createRosePetalGeometry(0.95, 1.15);
+    const leafGeo = createLeafGeometry(0.50, 1.65);
+
+    // Sample flame emitter ridge along the upper lobes & cleft of the heart
+    const flameEmitters = [];
+    for (let i = 0; i < 140; i++) {
+      const u = -Math.PI * 0.60 + (i / 139) * Math.PI * 1.20;
+      const { x, y } = heartOutline(u);
+      if (y > 0.35) {
+        flameEmitters.push(new THREE.Vector3(x, y + 4.45, 0));
+      }
+    }
+
+    // =========================================================================
+    // 6. BURNING HEART + GROWING ROSES INSTANCE FACTORY
+    // =========================================================================
+    function createHeartWithRosesInstance() {
+      const root = new THREE.Group();
+      root.position.y = 4.45; // Center heart gracefully above the reflective floor
+      const assemblyTargets = [];
+      const animatedParts = [];
+
+      // --- 1. Main Heart (2 layered glowing typography shells) ---
+      const heartMat = cloneTrackedMaterial('heart');
+      const heartGlowMat = cloneTrackedMaterial('heartGlow');
+      const heartMesh = new THREE.Mesh(heartGeo, heartMat);
+      const heartShell = new THREE.Mesh(heartGeo, heartGlowMat);
+      heartShell.scale.setScalar(1.03);
+      root.add(heartMesh);
+      root.add(heartShell);
+
+      // Sample word targets across the 3D heart surface
+      for (let i = 0; i < 95; i++) {
+        const u = Math.random() * Math.PI * 2;
+        const v = -Math.PI * 0.44 + Math.random() * Math.PI * 0.88;
+        const { x: hx, y: hy } = heartOutline(u);
+        const pinch = Math.pow(Math.max(0.12, Math.min(1.0, (hy + 2.8) / 5.8)), 0.42);
+        const cv = Math.pow(Math.max(0.0, Math.cos(v)), 0.85);
+        const sv = Math.sin(v);
+        assemblyTargets.push({
+          pos: new THREE.Vector3(hx * cv, hy * cv + 4.45, 1.65 * pinch * sv),
+          color: hy > 0.8 ? '#ff8c42' : '#ff3b52',
+          arriveStart: 0.04 + Math.random() * 0.14,
+          arriveEnd: 0.34 + Math.random() * 0.18,
+          scale: 0.82 + Math.random() * 0.45
+        });
+      }
+
+      // --- 2. Vine Stems cradling the lower front & back of the heart ---
+      const addVine = (zSign, startDelay) => {
+        const p0 = new THREE.Vector3(-2.75, -0.05, 1.05 * zSign);
+        const p1 = new THREE.Vector3(0, -3.55, 1.55 * zSign);
+        const p2 = new THREE.Vector3(2.75, -0.05, 1.05 * zSign);
+        const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+        const mat = cloneTrackedMaterial('stem');
+        const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.09, 8, false), mat);
+        root.add(mesh);
+        animatedParts.push({ type: 'vine', mesh, mat, baseOpacity: materials.stem.opacity, delay: startDelay });
+
+        for (let i = 0; i < 14; i++) {
+          const pt = curve.getPoint(i / 13);
+          assemblyTargets.push({
+            pos: new THREE.Vector3(pt.x, pt.y + 4.45, pt.z),
+            color: '#4ade80',
+            arriveStart: startDelay - 0.08 + Math.random() * 0.06,
+            arriveEnd: startDelay + 0.16 + Math.random() * 0.08,
+            scale: 0.68 + Math.random() * 0.25
+          });
+        }
+      };
+      addVine(1, 0.22);
+      addVine(-1, 0.26);
+
+      // --- 3. Garland of 8 Multi-Layered Growing Typography Roses ---
+      const roseSpecs = [
+        { pos: [ 0.00, -2.65,  1.25], look: [ 0.00, -0.35,  1.00], scale: 1.08, key: 'roseOuter', delay: 0.36 },
+        { pos: [-1.45, -1.65,  1.45], look: [-0.45, -0.15,  0.90], scale: 0.96, key: 'roseInner', delay: 0.42 },
+        { pos: [ 1.45, -1.65,  1.45], look: [ 0.45, -0.15,  0.90], scale: 0.96, key: 'roseWarm',  delay: 0.46 },
+        { pos: [-2.55, -0.35,  1.18], look: [-0.75,  0.10,  0.75], scale: 0.86, key: 'roseOuter', delay: 0.50 },
+        { pos: [ 2.55, -0.35,  1.18], look: [ 0.75,  0.10,  0.75], scale: 0.86, key: 'roseInner', delay: 0.54 },
+        { pos: [ 0.00, -2.45, -1.25], look: [ 0.00, -0.35, -1.00], scale: 1.02, key: 'roseWarm',  delay: 0.44 },
+        { pos: [ 1.35, -1.55, -1.42], look: [ 0.45, -0.15, -0.90], scale: 0.90, key: 'roseOuter', delay: 0.52 },
+        { pos: [-1.35, -1.55, -1.42], look: [-0.45, -0.15, -0.90], scale: 0.90, key: 'roseInner', delay: 0.56 }
+      ];
+
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      roseSpecs.forEach((spec) => {
+        const head = new THREE.Group();
+        head.position.set(...spec.pos);
+        const target = head.position.clone().add(new THREE.Vector3(...spec.look));
+        head.lookAt(target);
+        head.rotateX(Math.PI / 2); // Align local +Y outward along look vector
+        root.add(head);
+
+        const mat = cloneTrackedMaterial(spec.key);
+        const petals = [];
+        const nPetals = 14;
+        for (let i = 0; i < nPetals; i++) {
+          const frac = i / (nPetals - 1);
+          const pivot = new THREE.Group();
+          pivot.rotation.y = i * golden;
+          const rOff = 0.06 + frac * 0.28;
+          const petal = new THREE.Mesh(rosePetalGeo, mat);
+          petal.position.z = rOff;
+          petal.scale.setScalar(0.55 + frac * 0.65);
+          pivot.add(petal);
+          head.add(pivot);
+          petals.push({
+            petal,
+            frac,
+            closedTilt: 0.22 + 0.28 * frac,
+            openTilt: 0.36 + 0.92 * frac
+          });
+        }
+
+        animatedParts.push({
+          type: 'rose',
+          head,
+          mat,
+          baseOpacity: materials[spec.key].opacity,
+          petals,
+          baseScale: spec.scale,
+          delay: spec.delay
+        });
+
+        // Two leaves flanking each rose
+        for (const side of [-1, 1]) {
+          const leafMat = cloneTrackedMaterial('leaf');
+          const lp = new THREE.Group();
+          lp.position.set(...spec.pos);
+          lp.lookAt(target);
+          lp.rotateX(Math.PI / 2);
+          lp.rotateY(side * 1.15);
+          const leaf = new THREE.Mesh(leafGeo, leafMat);
+          leaf.scale.setScalar(spec.scale * 0.85);
+          lp.add(leaf);
+          root.add(lp);
+          animatedParts.push({
+            type: 'leaf',
+            leaf,
+            mat: leafMat,
+            baseOpacity: materials.leaf.opacity,
+            targetTilt: 1.05,
+            delay: spec.delay - 0.12
+          });
+        }
+
+        // Sample word targets coalescing into this rose
+        const rColor = spec.key === 'roseInner' ? '#ff9eb5' : spec.key === 'roseWarm' ? '#ff8066' : '#ff4d6d';
+        for (let k = 0; k < 14; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const rr = (0.25 + Math.random() * 0.72) * spec.scale;
+          assemblyTargets.push({
+            pos: new THREE.Vector3(
+              spec.pos[0] + Math.cos(a) * rr,
+              spec.pos[1] + 4.45 + Math.sin(a) * rr * 0.7,
+              spec.pos[2] + (Math.random() - 0.5) * 0.45
+            ),
+            color: rColor,
+            arriveStart: Math.max(0.12, spec.delay - 0.16 + Math.random() * 0.08),
+            arriveEnd: Math.min(0.95, spec.delay + 0.16 + Math.random() * 0.14),
+            scale: 0.72 + Math.random() * 0.36
+          });
+        }
+      });
+
+      function update(t, elapsed, pulse) {
+        const heartP = smoothstep(0.12, 0.46, t);
+        const hScale = (0.72 + 0.28 * heartP) * (1.0 + 0.055 * pulse);
+        heartMesh.scale.setScalar(hScale);
+        heartShell.scale.setScalar(hScale * 1.035);
+        heartMat.opacity = materials.heart.opacity * heartP;
+        heartGlowMat.opacity = materials.heartGlow.opacity * heartP * (0.65 + 0.35 * pulse);
+        heartMesh.visible = heartP > 0.01;
+        heartShell.visible = heartP > 0.01;
+
+        root.rotation.z = Math.sin(elapsed * 0.75) * 0.03 * heartP;
+        root.position.y = 4.45 + Math.sin(elapsed * 0.9) * 0.12;
+
+        for (const part of animatedParts) {
+          if (part.type === 'vine') {
+            const p = smoothstep(part.delay, part.delay + 0.24, t);
+            part.mat.opacity = part.baseOpacity * p;
+            part.mesh.scale.setScalar(0.85 + 0.15 * p);
+            part.mesh.visible = p > 0.01;
+          } else if (part.type === 'rose') {
+            const growP = smoothstep(part.delay - 0.10, part.delay + 0.18, t);
+            const openP = smoothstep(part.delay, part.delay + 0.34, t);
+            const breathe = 1.0 + 0.028 * pulse + 0.018 * Math.sin(elapsed * 1.4 + part.delay * 9) * openP;
+            part.mat.opacity = part.baseOpacity * growP;
+            part.head.scale.setScalar(Math.max(0.001, (0.45 + 0.55 * growP) * part.baseScale * breathe));
+            part.head.visible = growP > 0.01;
+            for (const pObj of part.petals) {
+              const localOpen = smoothstep(0.0, 1.0, Math.min(1, openP * 1.15 - (1 - pObj.frac) * 0.2));
+              pObj.petal.rotation.x = THREE.MathUtils.lerp(pObj.closedTilt, pObj.openTilt, localOpen);
+            }
+          } else if (part.type === 'leaf') {
+            const p = smoothstep(part.delay, part.delay + 0.26, t);
+            part.mat.opacity = part.baseOpacity * p;
+            part.leaf.scale.y = Math.max(0.001, 0.3 + 0.7 * p);
+            part.leaf.rotation.x = THREE.MathUtils.lerp(0.2, part.targetTilt, p);
+            part.leaf.visible = p > 0.01;
+          }
+        }
+      }
+
+      return { root, update, assemblyTargets };
+    }
+
+    const mainHeart = createHeartWithRosesInstance();
+    scene.add(mainHeart.root);
+
+    const reflectionHeart = createHeartWithRosesInstance();
+    reflectionHeart.root.scale.y = -1;
+    reflectionHeart.root.position.y = -4.45;
+    scene.add(reflectionHeart.root);
+
+    // =========================================================================
+    // 7. SCRAMBLED ASSEMBLY WORDS & LIVING WORD-FLAMES + EMBERS
+    // =========================================================================
+    const assemblyGroup = new THREE.Group();
+    const flameGroup = new THREE.Group();
+    scene.add(assemblyGroup);
+    scene.add(flameGroup);
+
+    let assemblySprites = [];
+    let flameWords = [];
+    let sparkWords = [];
+
+    const tmpColorA = new THREE.Color('#fff5b8'); // white-hot
+    const tmpColorB = new THREE.Color('#ffb32e'); // golden amber
+    const tmpColorC = new THREE.Color('#ff4d14'); // fiery orange
+    const tmpColorD = new THREE.Color('#7a0c0a'); // deep crimson
+
+    function sampleFlameColor(temp, outColor) {
+      if (temp > 0.72) {
+        outColor.lerpColors(tmpColorB, tmpColorA, (temp - 0.72) / 0.28);
+      } else if (temp > 0.36) {
+        outColor.lerpColors(tmpColorC, tmpColorB, (temp - 0.36) / 0.36);
+      } else {
+        outColor.lerpColors(tmpColorD, tmpColorC, temp / 0.36);
+      }
+      return outColor;
+    }
+
+    function rebuildWordSwarms() {
+      assemblySprites.forEach((it) => {
+        assemblyGroup.remove(it.sprite);
+        it.sprite.material.dispose();
+      });
+      flameWords.forEach((it) => {
+        flameGroup.remove(it.sprite);
+        it.sprite.material.dispose();
+      });
+      sparkWords.forEach((it) => {
+        flameGroup.remove(it.sprite);
+        it.sprite.material.dispose();
+      });
+      assemblySprites = [];
+      flameWords = [];
+      sparkWords = [];
+
+      // --- Scrambled words coalescing into the heart & roses ---
+      mainHeart.assemblyTargets.forEach((tgt, idx) => {
+        const tex = phraseTexPool[idx % phraseTexPool.length];
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          color: new THREE.Color(tgt.color),
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+        const sprite = new THREE.Sprite(mat);
+        const startR = 5.0 + Math.random() * 8.5;
+        const startA = Math.random() * Math.PI * 2;
+        const startY = 0.8 + Math.random() * 9.5;
+        assemblyGroup.add(sprite);
+        assemblySprites.push({
+          sprite,
+          startPos: new THREE.Vector3(Math.cos(startA) * startR, startY, Math.sin(startA) * startR),
+          targetPos: tgt.pos.clone(),
+          arriveStart: tgt.arriveStart,
+          arriveEnd: tgt.arriveEnd,
+          baseScale: tgt.scale,
+          swirlTurns: (0.45 + Math.random() * 0.7) * (Math.random() > 0.5 ? 1 : -1),
+          startRot: (Math.random() - 0.5) * 1.4,
+          driftPhase: Math.random() * Math.PI * 2,
+          driftSpeed: 0.55 + Math.random() * 0.8
+        });
+      });
+
+      // --- Rising, curling MULTILINGUAL WORD FLAMES erupting from the heart ridge ---
+      const nFlames = 135;
+      for (let i = 0; i < nFlames; i++) {
+        const emitter = flameEmitters[Math.floor(Math.random() * flameEmitters.length)];
+        const base = emitter.clone();
+        base.z += (Math.random() - 0.5) * 0.95;
+        base.x += (Math.random() - 0.5) * 0.25;
+        const peakBias = 0.65 + 0.55 * Math.exp(-Math.pow(base.x / 1.1, 2));
+
+        const tex = phraseTexPool[i % phraseTexPool.length];
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          color: new THREE.Color('#ffaa33'),
+          transparent: true,
+          opacity: 0.8,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+        const sprite = new THREE.Sprite(mat);
+        flameGroup.add(sprite);
+        flameWords.push({
+          sprite,
+          base,
+          phase: Math.random(),
+          speed: 0.28 + Math.random() * 0.34,
+          height: (1.5 + Math.random() * 2.8) * peakBias,
+          curl: 0.28 + Math.random() * 0.52,
+          freq: 2.2 + Math.random() * 2.6,
+          seed: Math.random() * Math.PI * 2,
+          baseScale: 0.55 + Math.random() * 0.55
+        });
+      }
+
+      // --- Floating ember spark words drifting high above the flames ---
+      const nSparks = 34;
+      for (let i = 0; i < nSparks; i++) {
+        const emitter = flameEmitters[Math.floor(Math.random() * flameEmitters.length)];
+        const base = emitter.clone();
+        base.z += (Math.random() - 0.5) * 1.4;
+        const tex = phraseTexPool[i % phraseTexPool.length];
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          color: new THREE.Color('#ffd27d'),
+          transparent: true,
+          opacity: 0.7,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+        const sprite = new THREE.Sprite(mat);
+        flameGroup.add(sprite);
+        sparkWords.push({
+          sprite,
+          base,
+          phase: Math.random(),
+          speed: 0.12 + Math.random() * 0.16,
+          height: 3.4 + Math.random() * 3.8,
+          sway: 0.8 + Math.random() * 1.2,
+          seed: Math.random() * Math.PI * 2,
+          baseScale: 0.40 + Math.random() * 0.30
+        });
+      }
+    }
+
+    rebuildWordSwarms();
+
+    // Subtle tiny glowing ash/ember dust points
+    const emberTex = createSoftCircleTexture('rgba(255, 210, 120, 0.95)', 'rgba(255, 80, 20, 0.0)');
+    const emberCount = 160;
+    const emberPos = new Float32Array(emberCount * 3);
+    for (let i = 0; i < emberCount; i++) {
+      const r = 1.6 + Math.random() * 8.5;
+      const a = Math.random() * Math.PI * 2;
+      emberPos[i * 3] = Math.cos(a) * r;
+      emberPos[i * 3 + 1] = 0.6 + Math.random() * 10.5;
+      emberPos[i * 3 + 2] = Math.sin(a) * r;
+    }
+    const emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+    const emberPoints = new THREE.Points(
+      emberGeo,
+      new THREE.PointsMaterial({
+        size: 0.16,
+        map: emberTex,
+        transparent: true,
+        opacity: 0.58,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    scene.add(emberPoints);
+
+    // =========================================================================
+    // 8. CAMERA PRESETS, UI EVENTS & VIDEO RECORDING
+    // =========================================================================
+    const CAMERA_PRESETS = {
+      full: { pos: new THREE.Vector3(0, 5.2, 15.8), target: new THREE.Vector3(0, 4.6, 0) },
+      roses: { pos: new THREE.Vector3(0.4, 2.8, 7.6), target: new THREE.Vector3(0, 2.6, 0.8) },
+      flames: { pos: new THREE.Vector3(0.2, 7.6, 9.2), target: new THREE.Vector3(0, 6.9, 0) }
+    };
+
+    function moveToCameraPreset(key) {
+      const preset = CAMERA_PRESETS[key];
+      if (!preset) return;
+      state.cameraTransition = {
+        startPos: camera.position.clone(),
+        endPos: preset.pos.clone(),
+        startTarget: controls.target.clone(),
+        endTarget: preset.target.clone(),
+        progress: 0
+      };
+    }
+
+    const slider = document.getElementById('bloom-slider');
+    const percentLabel = document.getElementById('bloom-percent');
+    const btnPlayPause = document.getElementById('btn-play-pause');
+    const playPauseLabel = document.getElementById('play-pause-label');
+    const btnReplay = document.getElementById('btn-replay');
+    const btnFlare = document.getElementById('btn-flare');
+    const chkAutorotate = document.getElementById('chk-autorotate');
+    const btnApplyText = document.getElementById('btn-apply-text');
+    const customInput = document.getElementById('custom-text-input');
+    const chkExclusive = document.getElementById('chk-exclusive');
+    const btnTogglePanel = document.getElementById('btn-toggle-panel');
+    const controlPanel = document.getElementById('control-panel');
+    const iconChevron = document.getElementById('icon-chevron');
+    const btnHideUi = document.getElementById('btn-hide-ui');
+    const btnShowUi = document.getElementById('btn-show-ui');
+    const headerBadge = document.getElementById('header-badge');
+    const topActions = document.getElementById('top-actions');
+
+    slider.addEventListener('input', (e) => {
+      state.bloomProgress = parseFloat(e.target.value) / 100;
+      percentLabel.textContent = `${Math.round(state.bloomProgress * 100)}%`;
+    });
+
+    btnPlayPause.addEventListener('click', () => {
+      state.isPlaying = !state.isPlaying;
+      playPauseLabel.textContent = state.isPlaying ? 'Pause' : 'Play';
+    });
+
+    btnReplay.addEventListener('click', () => {
+      state.bloomProgress = 0;
+      state.isPlaying = true;
+      playPauseLabel.textContent = 'Pause';
+      showToast('Replaying word assembly & rose bloom');
+    });
+
+    btnFlare.addEventListener('click', () => {
+      state.flare = 1.0;
+      showToast('Flame surge!');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && document.activeElement !== customInput) {
+        e.preventDefault();
+        state.flare = 1.0;
+      }
+    });
+
+    chkAutorotate.addEventListener('change', (e) => {
+      state.autoRotate = e.target.checked;
+      controls.autoRotate = state.autoRotate;
+    });
+
+    document.querySelectorAll('.cam-preset').forEach((btn) => {
+      btn.addEventListener('click', () => moveToCameraPreset(btn.dataset.preset));
+    });
+
+    btnApplyText.addEventListener('click', () => {
+      const customList = customInput.value
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+
+      if (customList.length === 0) {
+        activePhrases = [...DEFAULT_PHRASES];
+        showToast('Restored default multilingual phrases');
+      } else if (chkExclusive.checked) {
+        activePhrases = customList;
+        showToast(`Applied ${customList.length} custom phrase(s) exclusively`);
+      } else {
+        activePhrases = [...customList, ...customList, ...DEFAULT_PHRASES];
+        showToast(`Mixed ${customList.length} custom phrase(s) into the heart`);
+      }
+      regenerateAllTypography();
+    });
+
+    btnTogglePanel.addEventListener('click', () => {
+      state.panelCollapsed = !state.panelCollapsed;
+      controlPanel.style.opacity = state.panelCollapsed ? '0' : '1';
+      controlPanel.style.pointerEvents = state.panelCollapsed ? 'none' : 'auto';
+      controlPanel.style.transform = state.panelCollapsed ? 'translateY(16px)' : 'translateY(0)';
+      iconChevron.style.transform = state.panelCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+    });
+
+    btnHideUi.addEventListener('click', () => {
+      state.uiHidden = true;
+      headerBadge.style.opacity = '0';
+      topActions.style.opacity = '0';
+      topActions.style.pointerEvents = 'none';
+      controlPanel.style.opacity = '0';
+      controlPanel.style.pointerEvents = 'none';
+      btnShowUi.classList.remove('hidden');
+    });
+
+    btnShowUi.addEventListener('click', () => {
+      state.uiHidden = false;
+      headerBadge.style.opacity = '1';
+      topActions.style.opacity = '1';
+      topActions.style.pointerEvents = 'auto';
+      if (!state.panelCollapsed) {
+        controlPanel.style.opacity = '1';
+        controlPanel.style.pointerEvents = 'auto';
+      }
+      btnShowUi.classList.add('hidden');
+    });
+
+    // Video Recording
+    const btnRecord = document.getElementById('btn-record');
+    const recLabel = document.getElementById('rec-label');
+    const recIndicator = document.getElementById('rec-indicator');
+    const recTimer = document.getElementById('rec-timer');
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recInterval = null;
+    let recSeconds = 0;
+
+    btnRecord.addEventListener('click', () => {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        return;
+      }
+      try {
+        if (!renderer.domElement.captureStream || typeof MediaRecorder === 'undefined') {
+          showToast('Video recording is not supported in this browser.');
+          return;
+        }
+        const stream = renderer.domElement.captureStream(30);
+        const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+          ? 'video/webm;codecs=vp9'
+          : 'video/webm';
+        recordedChunks = [];
+        mediaRecorder = new MediaRecorder(stream, { mimeType });
+        mediaRecorder.ondataavailable = (e) => e.data && e.data.size > 0 && recordedChunks.push(e.data);
+        mediaRecorder.onstop = () => {
+          clearInterval(recInterval);
+          recIndicator.classList.add('hidden');
+          recTimer.classList.add('hidden');
+          recLabel.textContent = 'Record Video (.webm)';
+          const blob = new Blob(recordedChunks, { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `burning-heart-words-${Date.now()}.webm`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast('Video saved!');
+        };
+        mediaRecorder.start();
+        recSeconds = 0;
+        recTimer.textContent = '00:00';
+        recIndicator.classList.remove('hidden');
+        recTimer.classList.remove('hidden');
+        recLabel.textContent = 'Stop Recording';
+        recInterval = setInterval(() => {
+          recSeconds++;
+          const m = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+          const s = String(recSeconds % 60).padStart(2, '0');
+          recTimer.textContent = `${m}:${s}`;
+        }, 1000);
+        showToast('Recording started...');
+      } catch (err) {
+        console.error(err);
+        showToast('Could not start video recording.');
+      }
+    });
+
+    // =========================================================================
+    // 9. RESIZE & MAIN ANIMATION LOOP
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+    });
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+
+      if (state.isPlaying && state.bloomProgress < 1) {
+        state.bloomProgress = Math.min(1, state.bloomProgress + dt / state.bloomDuration);
+        slider.value = (state.bloomProgress * 100).toFixed(1);
+        percentLabel.textContent = `${Math.round(state.bloomProgress * 100)}%`;
+      }
+      state.flare = Math.max(0, state.flare - dt * 0.95);
+
+      const pulse = heartbeatPulse(elapsed);
+      const flicker = 0.88 + 0.12 * Math.sin(elapsed * 6.8) + 0.08 * Math.sin(elapsed * 12.7) + 0.4 * state.flare;
+      backdropUniforms.uFlicker.value = flicker;
+
+      // Update 3D heart & rose garland + mirrored reflection
+      mainHeart.update(state.bloomProgress, elapsed, pulse);
+      reflectionHeart.update(state.bloomProgress, elapsed, pulse);
+      reflectionHeart.root.position.y = -4.45 - Math.sin(elapsed * 0.9) * 0.12;
+
+      // Update scrambled-word assembly swarm
+      const tGlobal = state.bloomProgress;
+      for (const item of assemblySprites) {
+        const span = Math.max(0.05, item.arriveEnd - item.arriveStart);
+        const rawP = Math.max(0, Math.min(1, (tGlobal - item.arriveStart) / span));
+        const p = easeInOutCubic(rawP);
+        const angleOff = (1 - p) * item.swirlTurns * Math.PI;
+        const c = Math.cos(angleOff);
+        const s = Math.sin(angleOff);
+        const bx = THREE.MathUtils.lerp(item.startPos.x, item.targetPos.x, p);
+        const bz = THREE.MathUtils.lerp(item.startPos.z, item.targetPos.z, p);
+        const by = THREE.MathUtils.lerp(item.startPos.y, item.targetPos.y, p);
+        const drift = (1 - p) * 0.40;
+        item.sprite.position.set(
+          bx * c - bz * s + Math.sin(elapsed * item.driftSpeed + item.driftPhase) * drift,
+          by + Math.sin(elapsed * item.driftSpeed * 1.1 + item.driftPhase) * drift * 0.7,
+          bx * s + bz * c + Math.cos(elapsed * item.driftSpeed * 0.9 + item.driftPhase) * drift
+        );
+        item.sprite.material.rotation = item.startRot * (1 - p);
+        const arriveFade = rawP < 0.76 ? 1.0 : 1.0 - (rawP - 0.76) / 0.24;
+        item.sprite.material.opacity = 0.88 * arriveFade;
+        const sc = item.baseScale * (1.28 - 0.62 * p);
+        item.sprite.scale.set(sc * 2.1, sc * 0.52, 1);
+        item.sprite.visible = item.sprite.material.opacity > 0.015;
+      }
+
+      // Update rising multilingual WORD FLAMES (ignite smoothly as heart forms)
+      const fireIntensity = smoothstep(0.16, 0.52, tGlobal) * (1.0 + 0.55 * state.flare);
+      const bobY = Math.sin(elapsed * 0.9) * 0.12;
+      for (const fw of flameWords) {
+        const life = (fw.phase + elapsed * fw.speed) % 1.0;
+        const rise = life * fw.height * (1.0 + 0.48 * state.flare);
+        const wave = Math.sin(elapsed * fw.freq + fw.seed + life * 5.2) * fw.curl * Math.pow(life, 1.15);
+        const swirl = Math.cos(elapsed * fw.freq * 0.8 + fw.seed + life * 4.4) * fw.curl * 0.65 * Math.pow(life, 1.15);
+        const taper = 1.0 - 0.55 * Math.pow(life, 1.3);
+
+        fw.sprite.position.set(
+          fw.base.x * taper + wave,
+          fw.base.y + rise + bobY,
+          fw.base.z * taper + swirl
+        );
+        const temp = Math.max(0, Math.min(1, Math.pow(1.0 - life, 0.82) + 0.15 * state.flare));
+        sampleFlameColor(temp, fw.sprite.material.color);
+        fw.sprite.material.opacity = Math.sin(life * Math.PI) * 0.85 * Math.min(1.15, fireIntensity);
+        fw.sprite.material.rotation = Math.sin(elapsed * 2.2 + fw.seed) * 0.18 * life;
+        const sc = fw.baseScale * (0.95 - 0.35 * life);
+        fw.sprite.scale.set(sc * 2.0, sc * 0.50, 1);
+        fw.sprite.visible = fw.sprite.material.opacity > 0.015;
+      }
+
+      // Update floating ember spark words
+      for (const sw of sparkWords) {
+        const life = (sw.phase + elapsed * sw.speed) % 1.0;
+        sw.sprite.position.set(
+          sw.base.x * (1.0 - 0.25 * life) + Math.sin(elapsed * 1.4 + sw.seed + life * 5.0) * sw.sway,
+          sw.base.y + 0.4 + life * sw.height + bobY,
+          sw.base.z + Math.cos(elapsed * 1.2 + sw.seed + life * 4.2) * sw.sway * 0.75
+        );
+        sw.sprite.material.opacity = Math.pow(Math.sin(life * Math.PI), 0.8) * 0.72 * Math.min(1.1, fireIntensity);
+        const sc = sw.baseScale;
+        sw.sprite.scale.set(sc * 2.0, sc * 0.50, 1);
+        sw.sprite.visible = sw.sprite.material.opacity > 0.015;
+      }
+
+      // Gently drift ambient ember dust
+      emberPoints.rotation.y = elapsed * 0.04;
+      emberPoints.position.y = Math.sin(elapsed * 0.45) * 0.25;
+
+      // Smooth camera preset transitions
+      if (state.cameraTransition) {
+        const tr = state.cameraTransition;
+        tr.progress = Math.min(1, tr.progress + dt * 1.4);
+        const ease = 1 - Math.pow(1 - tr.progress, 3);
+        camera.position.lerpVectors(tr.startPos, tr.endPos, ease);
+        controls.target.lerpVectors(tr.startTarget, tr.endTarget, ease);
+        if (tr.progress >= 1) state.cameraTransition = null;
+      }
+
+      controls.update();
+      composer.render();
+    }
+
+    window.onload = () => animate();
+  </script>
+</body>
+</html>
