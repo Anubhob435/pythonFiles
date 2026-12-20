@@ -327,6 +327,7 @@
 
   <div class="hud-top">
     <div class="hud-stats">
+      <span>phase <strong id="hud-phase">WORD</strong></span>
       <span>zoom <strong id="hud-zoom">42.0x</strong></span>
       <span>words <strong id="hud-words">0</strong></span>
       <span>languages <strong id="hud-langs">0</strong></span>
@@ -969,6 +970,7 @@
       varying float vLayerNorm;
       varying float vShimmer;
       varying float vSpec;
+      varying float vIsHero;
 
       mat3 rotX(float a) {
         float c = cos(a);
@@ -1052,6 +1054,7 @@
         vWordTint = aWordTint;
         vLayerNorm = clamp((baseZ + 0.10) / 0.20, 0.0, 1.0);
         vShimmer = 0.90 + 0.10 * sin(uTime * 1.15 + phase * 1.7 + layerSeed * 4.0);
+        vIsHero = isHero;
 
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -1061,6 +1064,7 @@
       uniform sampler2D uAtlasTex;
       uniform sampler2D uPhotoTex;
       uniform float uZoomReveal;
+      uniform float uGoldBoost;
 
       varying vec2 vAtlasUv;
       varying vec2 vPhotoUv;
@@ -1069,6 +1073,7 @@
       varying float vLayerNorm;
       varying float vShimmer;
       varying float vSpec;
+      varying float vIsHero;
 
       void main() {
         // Boost thin glyph alpha so text stays crisp & bright both zoomed out and at 42x zoom
@@ -1086,28 +1091,32 @@
         float depthTone = mix(0.76, 1.14, vLayerNorm);
         vec3 portraitBw = vec3(bw * depthTone) * vShimmer;
 
-        // Rich RGB colour + warm bloom & specular sheen inside cursor spotlight
+        // Rich RGB colour + warm bloom, specular sheen & golden pendant highlight inside cursor spotlight
         vec3 vividPhoto = pow(max(photoRgb, vec3(0.0)), vec3(0.82)) * 1.46;
-        vec3 spotColor = vividPhoto + vec3(0.18, 0.08, 0.12) * vSpot + vec3(0.32, 0.24, 0.22) * vSpec;
+        vec3 goldBloom = vec3(0.46, 0.30, 0.07) * vSpot * uGoldBoost;
+        vec3 spotColor = vividPhoto + vec3(0.18, 0.08, 0.12) * vSpot + vec3(0.32, 0.24, 0.22) * vSpec + goldBloom;
 
         vec3 finalColor = mix(portraitBw, spotColor, vSpot);
 
         // When zoomed all the way in, transition smoothly to vibrant pastel/gold typography
-        vec3 zoomWordColor = vWordTint * mix(0.82, 1.32, vLayerNorm) * vShimmer + vec3(0.28, 0.22, 0.20) * vSpec;
+        // Give the dead-centre hero "I love you" a soft glowing pastel-gold lift
+        vec3 zoomWordColor = vWordTint * mix(0.80, 1.28, vLayerNorm) * vShimmer + vec3(0.28, 0.22, 0.20) * vSpec;
+        zoomWordColor = mix(zoomWordColor, vec3(1.42, 1.22, 0.78), vIsHero * 0.65);
         finalColor = mix(finalColor, zoomWordColor, uZoomReveal);
 
         // Keep dark backdrop clean while preserving subtle layered overlap depth
         float layerAlpha = mix(0.56, 0.96, vLayerNorm);
         float baseVis = max(bw * 0.92, 0.07) * layerAlpha;
         float hoverVis = mix(baseVis, 1.0, vSpot * 0.94);
-        float visibility = mix(hoverVis, mix(0.62, 1.0, vLayerNorm), uZoomReveal);
+        float zoomVis = mix(mix(0.58, 0.96, vLayerNorm), 1.0, vIsHero);
+        float visibility = mix(hoverVis, zoomVis, uZoomReveal);
 
         gl_FragColor = vec4(finalColor, clamp(textAlpha * visibility, 0.0, 1.0));
       }
     `;
 
     // ---------------------------------------------------------
-    // 5. Scene Bootstrap & InstancedMesh Packing (~7,000 words)
+    // 5. Scene Bootstrap & InstancedMesh Packing (~8,200 words)
     // ---------------------------------------------------------
     async function init() {
       // Wait for Google Fonts to finish loading before drawing the atlas
@@ -1117,7 +1126,7 @@
 
       const container = document.getElementById('canvas-container');
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x030305);
+      scene.background = new THREE.Color(0x000000);
 
       const camera = new THREE.PerspectiveCamera(
         45,
@@ -1330,7 +1339,8 @@
           uTime: { value: 0.0 },
           uZoomReveal: { value: 1.0 },
           uCloseFactor: { value: 1.0 },
-          uCamZ: { value: 0.22 },
+          uCamZ: { value: 0.32 },
+          uGoldBoost: { value: 0.0 },
         },
       });
 
@@ -1359,9 +1369,9 @@
       scene.add(mesh);
 
       // ---------------------------------------------------------
-      // 6. Camera Zoom, Choreographed Tour & Interactive Spotlight
+      // 6. Camera Zoom, 21s Seamless Choreographed Tour & Spotlight
       // ---------------------------------------------------------
-      const Z_MIN = 0.22; // crisp macro zoom onto English "I love you" with clean 3D headroom
+      const MAX_ZOOM_MULT = 42.0; // seamless start/end match (~40x–42.5x)
       function computeZMax() {
         const vFov = (camera.fov * Math.PI) / 180;
         const fitH = (PLANE_H * 1.12) / (2 * Math.tan(vFov / 2));
@@ -1369,10 +1379,16 @@
         return Math.max(fitH, fitW, 10.5);
       }
       let Z_MAX = computeZMax();
+      let Z_MIN = Z_MAX / MAX_ZOOM_MULT;
+      material.uniforms.uCamZ.value = Z_MIN;
+
+      // Exact normalized zoomT (0 = 42x macro, 1 = 1.0x full portrait) for any multiplier
+      const zoomTForMult = (m) =>
+        THREE.MathUtils.clamp(1.0 - Math.log(m) / Math.log(MAX_ZOOM_MULT), 0.0, 1.0);
 
       let cinematicMode = true;
       let tourElapsed = 0;
-      const TOUR_DURATION = 18.0; // seconds per full loop
+      const TOUR_DURATION = 21.0; // Exact 0:00 – 0:21 seamless loop
 
       // Manual control targets
       let manualZoomT = 0.0; // 0 = zoomed in, 1 = full portrait
@@ -1709,21 +1725,35 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         renderer.setSize(window.innerWidth, window.innerHeight);
         composer.setSize(window.innerWidth, window.innerHeight);
         Z_MAX = computeZMax();
+        Z_MIN = Z_MAX / MAX_ZOOM_MULT;
       });
 
       // Fade out loader
       document.getElementById('loader').classList.add('hidden');
 
-      // Choreographed spotlight keypoints tailored to potrait-2.jpeg
-      // (double-heart necklace -> eyes -> smile -> sunlit hair -> burgundy knot -> hands -> pull-back)
-      const TOUR_STOPS = [
-        { x: -0.08, y: -0.34, z: 0.72 }, // Double-heart gold necklace
-        { x:  0.84, y:  2.68, z: 0.68 }, // Eyes looking right
-        { x:  0.96, y:  1.70, z: 0.70 }, // Warm smile & lips
-        { x: -0.80, y:  2.13, z: 0.74 }, // Sunlit hair sheen
-        { x:  0.00, y: -2.38, z: 0.74 }, // Burgundy dress knot
-        { x: -0.24, y: -3.74, z: 0.78 }, // Clasped hands
-        { x:  0.00, y:  0.00, z: 1.00 }, // Full portrait reveal
+      const hudPhase = document.getElementById('hud-phase');
+
+      // Exact 21-second keyframe timeline mapped to potrait-2.jpeg coordinates:
+      //  0:00–0:01  WORD      (~42.0x)  Dead-centre glowing pastel-gold "I love you"
+      //  0:01–0:05  PORTRAIT  (->1.0x)  Fast exponential pull-back, desaturates to B&W
+      //  0:06–0:08  EYE       (~3.0x)   Her eyes (upper right-centre) with natural skin glow
+      //  0:09–0:10  LIPS      (~3.1x)   Warm smile, lips & cheek
+      //  0:11–0:12  NECKLACE  (~3.2x->2.6x) Gold interlocking-rings pendant + maroon ribbed fabric
+      //  0:13–0:15  HAIR      (~2.8x)   Sunlit golden-brown highlights on left hair
+      //  0:16–0:17  PORTRAIT  (1.0x)    2-second full monochrome portrait hold
+      //  0:18–0:21  WORD      (->42.0x) Exponential zoom back into exact centre "I love you"
+      const SPOT_KEYS = [
+        { t: 5.00, x:  0.00, y:  0.00, mult: 1.00, spot: 0.0, gold: 0.0, phase: 'PORTRAIT' },
+        { t: 6.00, x:  0.62, y:  2.72, mult: 3.00, spot: 1.0, gold: 0.0, phase: 'EYE' },
+        { t: 8.00, x:  0.96, y:  2.74, mult: 3.00, spot: 1.0, gold: 0.0, phase: 'EYE' },
+        { t: 8.85, x:  0.86, y:  1.66, mult: 3.10, spot: 1.0, gold: 0.0, phase: 'LIPS' },
+        { t: 10.35, x: 0.94, y:  1.72, mult: 3.05, spot: 1.0, gold: 0.0, phase: 'LIPS' },
+        { t: 11.05, x: 0.00, y: -0.10, mult: 3.25, spot: 1.0, gold: 1.0, phase: 'NECKLACE' },
+        { t: 11.95, x: 0.00, y: -0.10, mult: 3.20, spot: 1.0, gold: 1.0, phase: 'NECKLACE' },
+        { t: 12.85, x: 0.00, y: -1.85, mult: 2.65, spot: 1.0, gold: 0.15, phase: 'NECKLACE' },
+        { t: 13.55, x: -1.24, y: 1.98, mult: 2.80, spot: 1.0, gold: 0.0, phase: 'HAIR' },
+        { t: 15.10, x: -0.88, y: 3.50, mult: 2.85, spot: 1.0, gold: 0.0, phase: 'HAIR' },
+        { t: 16.00, x:  0.00, y: 0.00, mult: 1.00, spot: 0.0, gold: 0.0, phase: 'PORTRAIT' },
       ];
 
       function easeInOutCubic(x) {
@@ -1742,6 +1772,8 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         material.uniforms.uTime.value = elapsed;
 
         let desiredSpotActive = userPointerActive ? 1.0 : 0.0;
+        let desiredGoldBoost = 0.0;
+        let activePhase = 'FREE';
 
         // Keyboard panning (Arrow keys / WASD)
         let kx = 0, ky = 0;
@@ -1759,53 +1791,66 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         if (cinematicMode) {
           tourElapsed = (tourElapsed + dt) % TOUR_DURATION;
 
-          if (tourElapsed < 1.6) {
-            // Phase 1: Hold zoomed in on English "I love you"
+          if (tourElapsed < 1.0) {
+            // 1. Start (0:00 – 0:01): Tight close-up on centre pastel-gold "I love you"
+            activePhase = 'WORD';
             currentZoomT = 0.0;
             targetCamX = 0;
             targetCamY = heroY;
-          } else if (tourElapsed < 5.2) {
-            // Phase 2: Exponential zoom out to full B&W portrait
-            const p = (tourElapsed - 1.6) / 3.6;
+          } else if (tourElapsed < 5.0) {
+            // 2. Zoom Out (0:01 – 0:05): Fast exponential pull-back to 1.0x B&W portrait
+            activePhase = 'PORTRAIT';
+            const p = (tourElapsed - 1.0) / 4.0;
             currentZoomT = easeInOutExpo(p);
             targetCamX = 0;
             targetCamY = THREE.MathUtils.lerp(heroY, 0, currentZoomT);
-          } else if (tourElapsed < 13.8) {
-            // Phase 3: Choreographed spotlight colour tour across potrait-2.jpeg features
-            const p = (tourElapsed - 5.2) / 8.6;
-            const seg = p * (TOUR_STOPS.length - 1);
-            const idx = Math.min(TOUR_STOPS.length - 2, Math.floor(seg));
-            const f = easeInOutCubic(seg - idx);
-            const a = TOUR_STOPS[idx];
-            const b = TOUR_STOPS[idx + 1];
-            currentZoomT = THREE.MathUtils.lerp(a.z, b.z, f);
+          } else if (tourElapsed < 16.0) {
+            // 3–6. Choreographed Spotlight Tour: EYE -> LIPS -> NECKLACE (+maroon) -> HAIR
+            let k0 = SPOT_KEYS[0];
+            let k1 = SPOT_KEYS[SPOT_KEYS.length - 1];
+            for (let i = 0; i < SPOT_KEYS.length - 1; i++) {
+              if (tourElapsed >= SPOT_KEYS[i].t && tourElapsed <= SPOT_KEYS[i + 1].t) {
+                k0 = SPOT_KEYS[i];
+                k1 = SPOT_KEYS[i + 1];
+                break;
+              }
+            }
+            const segT = easeInOutCubic((tourElapsed - k0.t) / Math.max(0.001, k1.t - k0.t));
+            activePhase = segT < 0.45 ? k0.phase : k1.phase;
+            const mult = THREE.MathUtils.lerp(k0.mult, k1.mult, segT);
+            currentZoomT = zoomTForMult(mult);
+
+            const sx = THREE.MathUtils.lerp(k0.x, k1.x, segT);
+            const sy = THREE.MathUtils.lerp(k0.y, k1.y, segT);
+            const autoSpot = THREE.MathUtils.lerp(k0.spot, k1.spot, segT);
+            desiredGoldBoost = THREE.MathUtils.lerp(k0.gold, k1.gold, segT);
 
             if (!userPointerActive) {
-              targetSpot.set(
-                THREE.MathUtils.lerp(a.x, b.x, f),
-                THREE.MathUtils.lerp(a.y, b.y, f)
-              );
-              // Smoothly fade spotlight in at start and out during final pull-back
-              const fadeIn = Math.min(1, p / 0.12);
-              const fadeOut = Math.min(1, (1 - p) / 0.14);
-              desiredSpotActive = Math.min(fadeIn, fadeOut);
+              targetSpot.set(sx, sy);
+              desiredSpotActive = autoSpot;
             }
-            targetCamX = targetSpot.x * 0.22 * desiredSpotActive;
-            targetCamY = targetSpot.y * 0.22 * desiredSpotActive;
-          } else if (tourElapsed < 16.8) {
-            // Phase 4: Exponential zoom back into "I love you"
-            const p = (tourElapsed - 13.8) / 3.0;
+            // Frame camera smoothly near the spotlighted feature while showing surrounding portrait
+            targetCamX = sx * THREE.MathUtils.lerp(0.0, 0.72, autoSpot);
+            targetCamY = sy * THREE.MathUtils.lerp(0.0, 0.72, autoSpot);
+          } else if (tourElapsed < 18.0) {
+            // 7. Full Reveal (0:16 – 0:18): Hold full 1.0x monochrome portrait for 2 seconds
+            activePhase = 'PORTRAIT';
+            currentZoomT = 1.0;
+            targetCamX = 0;
+            targetCamY = 0;
+          } else {
+            // 8. End / Loop (0:18 – 0:21): Exponential zoom back into exact centre "I love you"
+            activePhase = 'WORD';
+            const p = (tourElapsed - 18.0) / 3.0;
             currentZoomT = 1.0 - easeInOutExpo(p);
             targetCamX = 0;
             targetCamY = THREE.MathUtils.lerp(0, heroY, 1.0 - currentZoomT);
-          } else {
-            currentZoomT = 0.0;
-            targetCamX = 0;
-            targetCamY = heroY;
           }
         } else {
           currentZoomT = THREE.MathUtils.lerp(currentZoomT, manualZoomT, 0.12);
+          activePhase = currentZoomT < 0.25 ? 'WORD' : (currentZoomT > 0.90 ? 'PORTRAIT' : 'EXPLORE');
         }
+        hudPhase.textContent = activePhase;
 
         // Smooth zoom-closeness factor (0 = full portrait, 1 = zoomed in close)
         const closeFactor = easeInOutSine(THREE.MathUtils.clamp(1.0 - currentZoomT * 1.15, 0.0, 1.0));
@@ -1851,11 +1896,16 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         const targetBlur = Math.min(0.030, zoomVel * 0.017);
         blurPass.uniforms.uBlurStrength.value += (targetBlur - blurPass.uniforms.uBlurStrength.value) * 0.25;
 
-        // Smooth spotlight follow
+        // Smooth spotlight follow & golden pendant bloom pulse
         smoothSpot.lerp(targetSpot, 0.14);
         spotStrength = THREE.MathUtils.lerp(spotStrength, desiredSpotActive, 0.08);
         material.uniforms.uMouse.value.copy(smoothSpot);
         material.uniforms.uSpotActive.value = spotStrength;
+        material.uniforms.uGoldBoost.value = THREE.MathUtils.lerp(
+          material.uniforms.uGoldBoost.value,
+          desiredGoldBoost,
+          0.08
+        );
 
         // Transition between colourful zoomed-in text and monochrome portrait
         const zoomReveal = THREE.MathUtils.clamp(1.0 - currentZoomT * 2.1, 0.0, 1.0);
