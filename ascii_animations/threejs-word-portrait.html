@@ -37,7 +37,29 @@
       inset: 0;
       width: 100vw;
       height: 100vh;
-      cursor: crosshair;
+      cursor: none;
+    }
+
+    /* Custom circular pink-border cursor (tracks mouse & auto-tour spotlight) */
+    #cursor-ring {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 2px solid #ff758f;
+      box-shadow: 0 0 16px rgba(255, 117, 143, 0.55), inset 0 0 10px rgba(255, 117, 143, 0.14);
+      pointer-events: none;
+      z-index: 25;
+      opacity: 0;
+      transition: opacity 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+      will-change: transform, opacity;
+    }
+
+    #cursor-ring.gold {
+      border-color: #ffd166;
+      box-shadow: 0 0 22px rgba(255, 209, 102, 0.65), inset 0 0 12px rgba(255, 209, 102, 0.2);
     }
 
     /* Top HUD */
@@ -289,6 +311,83 @@
       display: none;
     }
 
+    /* Recording button, timer & toast (matched from burning_heart.html) */
+    #btn-record {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      font-size: 11px;
+      background: linear-gradient(135deg, rgba(255, 117, 143, 0.34), rgba(255, 175, 92, 0.28));
+      border-color: rgba(255, 170, 160, 0.42);
+      color: #fff2f0;
+    }
+
+    #btn-record:hover {
+      background: linear-gradient(135deg, rgba(255, 117, 143, 0.52), rgba(255, 175, 92, 0.44));
+      border-color: rgba(255, 209, 102, 0.7);
+      color: #fff8e7;
+    }
+
+    #btn-record.recording {
+      background: linear-gradient(135deg, rgba(220, 38, 38, 0.65), rgba(234, 88, 12, 0.55));
+      border-color: rgba(255, 160, 130, 0.75);
+      color: #fff5f0;
+    }
+
+    #rec-indicator {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ffd166;
+      box-shadow: 0 0 8px rgba(255, 209, 102, 0.9);
+      display: none;
+      animation: pulse-rec 1.1s infinite ease-in-out;
+    }
+
+    #rec-indicator.active {
+      display: inline-block;
+    }
+
+    @keyframes pulse-rec {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    #rec-timer {
+      display: none;
+      font-size: 11px;
+      color: #ffd166;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 209, 102, 0.25);
+      border-radius: 999px;
+      padding: 4px 8px;
+      letter-spacing: 0.04em;
+    }
+
+    #rec-timer.active {
+      display: inline-block;
+    }
+
+    #toast {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(14, 14, 22, 0.88);
+      border: 1px solid rgba(255, 209, 102, 0.32);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-size: 12px;
+      color: #fff4df;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
     @media (max-width: 680px) {
       .hud-top {
         flex-direction: column;
@@ -324,11 +423,12 @@
   </div>
 
   <div id="canvas-container"></div>
+  <div id="cursor-ring"></div>
 
   <div class="hud-top">
     <div class="hud-stats">
       <span>phase <strong id="hud-phase">WORD</strong></span>
-      <span>zoom <strong id="hud-zoom">42.0x</strong></span>
+      <span>zoom <strong id="hud-zoom">14.5x</strong></span>
       <span>words <strong id="hud-words">0</strong></span>
       <span>languages <strong id="hud-langs">0</strong></span>
     </div>
@@ -352,9 +452,16 @@
 
   <pre id="code-overlay"><span id="code-text"></span><span id="code-caret"></span></pre>
 
+  <div id="toast">Message</div>
+
   <div id="mini-controls">
-    <input type="range" id="zoom-bar" min="0" max="1" step="0.002" value="0" title="Exponential Zoom (0 = 42x, 1 = Full Portrait)" />
+    <input type="range" id="zoom-bar" min="0" max="1" step="0.002" value="0" title="Exponential Zoom (0 = 14.5x, 1 = Full Portrait)" />
     <button class="btn" id="btn-reset-view" style="padding: 5px 10px; font-size: 11px;" title="Reset View (R)">Reset</button>
+    <button class="btn" id="btn-record" title="Record canvas as WebM video">
+      <span id="rec-indicator"></span>
+      <span id="rec-label">Record</span>
+    </button>
+    <span id="rec-timer">00:00</span>
   </div>
 
   <div class="hud-bottom">
@@ -959,6 +1066,8 @@
       uniform vec2 uMouse;
       uniform float uSpotRadius;
       uniform float uSpotActive;
+      uniform vec2 uTrailPos[14];
+      uniform float uTrailWeight[14];
       uniform float uTime;
       uniform float uCloseFactor; // 0 = full portrait, 1 = zoomed in close
       uniform float uCamZ;        // current camera distance for clipping-safe 3D lift
@@ -1012,8 +1121,26 @@
         float dist = length(toWord);
         float spot = smoothstep(uSpotRadius, 0.0, dist) * uSpotActive;
         // Soft outer ring falloff for surrounding parallax/magnetic parting
-        float field = smoothstep(uSpotRadius * 1.45, 0.0, dist) * uSpotActive;
+        float field = smoothstep(uSpotRadius * 1.25, 0.0, dist) * uSpotActive;
+        vec2 bestOrigin = uMouse;
+
+        // Trailing spotlight effect: words the cursor just passed stay coloured, lifted & glowing (< 1s)
+        for (int i = 0; i < 14; i++) {
+          float tw = uTrailWeight[i];
+          if (tw > 0.01) {
+            float td = length(center.xy - uTrailPos[i]);
+            float ts = smoothstep(uSpotRadius * mix(0.62, 1.0, tw), 0.0, td) * tw;
+            if (ts > spot) {
+              spot = ts;
+              bestOrigin = uTrailPos[i];
+            }
+            field = max(field, smoothstep(uSpotRadius * 1.15, 0.0, td) * tw * 0.72);
+          }
+        }
         vSpot = spot;
+
+        toWord = center.xy - bestOrigin;
+        dist = length(toWord);
 
         // Stronger, tactile 3D lift + subtle hover parting when zoomed in
         // Clamped strictly against camera distance so lifted words never clip the near plane
@@ -1076,7 +1203,7 @@
       varying float vIsHero;
 
       void main() {
-        // Boost thin glyph alpha so text stays crisp & bright both zoomed out and at 42x zoom
+        // Boost thin glyph alpha so text stays crisp & bright both zoomed out and at 14.5x zoom
         float rawAlpha = texture2D(uAtlasTex, vAtlasUv).a;
         if (rawAlpha < 0.02) discard;
         float textAlpha = pow(rawAlpha, 0.54);
@@ -1135,7 +1262,11 @@
         100
       );
 
-      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: true,
+      });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(window.innerWidth, window.innerHeight);
       container.appendChild(renderer.domElement);
@@ -1334,8 +1465,10 @@
           uPhotoTex: { value: photoTex },
           uPlaneSize: { value: new THREE.Vector2(PLANE_W, PLANE_H) },
           uMouse: { value: new THREE.Vector2(999, 999) },
-          uSpotRadius: { value: 1.85 },
+          uSpotRadius: { value: 1.05 },
           uSpotActive: { value: 0.0 },
+          uTrailPos: { value: Array.from({ length: 14 }, () => new THREE.Vector2(999, 999)) },
+          uTrailWeight: { value: new Array(14).fill(0.0) },
           uTime: { value: 0.0 },
           uZoomReveal: { value: 1.0 },
           uCloseFactor: { value: 1.0 },
@@ -1345,7 +1478,7 @@
       });
 
       const mesh = new THREE.InstancedMesh(geo, material, count);
-      mesh.frustumCulled = false; // Prevent culling when camera zooms to 42x
+      mesh.frustumCulled = false; // Prevent culling when camera zooms in close
 
       const dummy = new THREE.Object3D();
       placements.forEach((p, i) => {
@@ -1371,7 +1504,7 @@
       // ---------------------------------------------------------
       // 6. Camera Zoom, 21s Seamless Choreographed Tour & Spotlight
       // ---------------------------------------------------------
-      const MAX_ZOOM_MULT = 42.0; // seamless start/end match (~40x–42.5x)
+      const MAX_ZOOM_MULT = 14.5; // seamless start/end match (max zoom 14.5x)
       function computeZMax() {
         const vFov = (camera.fov * Math.PI) / 180;
         const fitH = (PLANE_H * 1.12) / (2 * Math.tan(vFov / 2));
@@ -1382,13 +1515,13 @@
       let Z_MIN = Z_MAX / MAX_ZOOM_MULT;
       material.uniforms.uCamZ.value = Z_MIN;
 
-      // Exact normalized zoomT (0 = 42x macro, 1 = 1.0x full portrait) for any multiplier
+      // Exact normalized zoomT (0 = 14.5x max zoom, 1 = 1.0x full portrait) for any multiplier
       const zoomTForMult = (m) =>
         THREE.MathUtils.clamp(1.0 - Math.log(m) / Math.log(MAX_ZOOM_MULT), 0.0, 1.0);
 
       let cinematicMode = true;
       let tourElapsed = 0;
-      const TOUR_DURATION = 21.0; // Exact 0:00 – 0:21 seamless loop
+      const TOUR_DURATION = 24.0; // Exact 0:00 – 0:24 seamless loop
 
       // Manual control targets
       let manualZoomT = 0.0; // 0 = zoomed in, 1 = full portrait
@@ -1419,6 +1552,15 @@
       const hitPoint = new THREE.Vector3();
 
       const hudZoom = document.getElementById('hud-zoom');
+      const cursorRing = document.getElementById('cursor-ring');
+      const TRAIL_COUNT = 14;
+      const TRAIL_LIFETIME = 0.80; // seconds (< 1s fade out on the spotlight effect itself)
+      const trailHistory = [];
+      let lastTrailPushTime = -1;
+      const cursorProj = new THREE.Vector3();
+      let pointerScreenX = window.innerWidth * 0.5;
+      let pointerScreenY = window.innerHeight * 0.5;
+      let overControl = false;
       const tooltipEl = document.getElementById('tooltip');
       const tooltipLang = document.getElementById('tooltip-lang');
       const tooltipPhrase = document.getElementById('tooltip-phrase');
@@ -1457,7 +1599,9 @@
         return -(Math.cos(Math.PI * THREE.MathUtils.clamp(x, 0, 1)) - 1) / 2;
       }
 
-      function updateTooltipFromWorld(wx, wy, screenX, screenY) {
+      const activeTooltip = { visible: false, lang: '', text: '', x: 0, y: 0, alpha: 0 };
+
+      function findHoveredPhrase(wx, wy) {
         const rowIdx = Math.floor((wy + PLANE_H * 0.5) / ROW_STEP);
         let hovered = null;
         let bestZ = -Infinity;
@@ -1477,15 +1621,32 @@
             }
           }
         }
+        return hovered;
+      }
 
-        if (hovered) {
+      function applyTooltipUI(hovered, screenX, screenY, alpha = 1) {
+        if (hovered && alpha > 0.05) {
+          const tx = Math.min(screenX + 16, window.innerWidth - 220);
+          const ty = Math.min(screenY + 16, window.innerHeight - 44);
           tooltipLang.textContent = hovered.phrase.lang;
           tooltipPhrase.textContent = hovered.phrase.text;
-          tooltipEl.style.transform = `translate(${screenX + 16}px, ${screenY + 16}px)`;
-          tooltipEl.style.opacity = '1';
+          tooltipEl.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
+          tooltipEl.style.opacity = alpha.toFixed(3);
+          activeTooltip.visible = true;
+          activeTooltip.lang = hovered.phrase.lang;
+          activeTooltip.text = hovered.phrase.text;
+          activeTooltip.x = tx;
+          activeTooltip.y = ty;
+          activeTooltip.alpha = alpha;
         } else {
           tooltipEl.style.opacity = '0';
+          activeTooltip.visible = false;
+          activeTooltip.alpha = 0;
         }
+      }
+
+      function updateTooltipFromWorld(wx, wy, screenX, screenY) {
+        applyTooltipUI(findHoveredPhrase(wx, wy), screenX, screenY, 1);
       }
 
       function handlePointer(clientX, clientY) {
@@ -1519,6 +1680,10 @@
       });
 
       window.addEventListener('pointermove', (e) => {
+        pointerScreenX = e.clientX;
+        pointerScreenY = e.clientY;
+        overControl = Boolean(e.target && e.target.closest && e.target.closest('.btn, input, label, #mini-controls'));
+
         if (activePointers.has(e.pointerId)) {
           activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
           if (activePointers.size === 2) {
@@ -1561,8 +1726,11 @@
 
       window.addEventListener('pointerleave', () => {
         userPointerActive = false;
+        overControl = false;
         pointerNdc.set(0, 0);
         tooltipEl.style.opacity = '0';
+        activeTooltip.visible = false;
+        cursorRing.style.opacity = '0';
       });
 
       window.addEventListener(
@@ -1689,6 +1857,194 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         btnCinematic.classList.add('active');
       });
 
+      // Toast helper & WebM Video Recording (matched from burning_heart.html)
+      let toastTimeout = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.style.opacity = '1';
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          el.style.opacity = '0';
+        }, 2600);
+      }
+
+      const btnRecord = document.getElementById('btn-record');
+      const recLabel = document.getElementById('rec-label');
+      const recIndicator = document.getElementById('rec-indicator');
+      const recTimer = document.getElementById('rec-timer');
+      let mediaRecorder = null;
+      let recordedChunks = [];
+      let recInterval = null;
+      let recSeconds = 0;
+
+      // Offscreen compositing canvas so WebM recordings include cursor ring + language tooltip
+      const recCanvas = document.createElement('canvas');
+      const recCtx = recCanvas.getContext('2d');
+      const TOOLTIP_FONT_STACK =
+        '"Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Telugu", ' +
+        '"Noto Sans Tamil", "Noto Sans Gujarati", "Noto Sans Arabic", "Noto Sans KR", ' +
+        '"Noto Sans JP", "Noto Sans SC", sans-serif';
+
+      function drawRoundedRectPath(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(x, y, w, h, r);
+        } else {
+          ctx.moveTo(x + r, y);
+          ctx.lineTo(x + w - r, y);
+          ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+          ctx.lineTo(x + w, y + h - r);
+          ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+          ctx.lineTo(x + r, y + h);
+          ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+          ctx.lineTo(x, y + r);
+          ctx.quadraticCurveTo(x, y, x + r, y);
+          ctx.closePath();
+        }
+      }
+
+      function compositeRecordingFrame(ringState) {
+        const src = renderer.domElement;
+        if (recCanvas.width !== src.width || recCanvas.height !== src.height) {
+          recCanvas.width = src.width;
+          recCanvas.height = src.height;
+        }
+        const rw = recCanvas.width;
+        const rh = recCanvas.height;
+        const sx = rw / Math.max(1, window.innerWidth);
+        const sy = rh / Math.max(1, window.innerHeight);
+
+        recCtx.save();
+        recCtx.setTransform(1, 0, 0, 1, 0, 0);
+        recCtx.drawImage(src, 0, 0, rw, rh);
+        recCtx.setTransform(sx, 0, 0, sy, 0, 0);
+
+        // 1. Draw glowing circular cursor ring
+        if (ringState.visible && ringState.alpha > 0.02) {
+          const strokeRgb = ringState.gold ? '255, 209, 102' : '255, 117, 143';
+          const radius = 22 * ringState.scale;
+          recCtx.save();
+          recCtx.globalAlpha = ringState.alpha;
+
+          // Subtle inner glow fill
+          recCtx.beginPath();
+          recCtx.arc(ringState.x, ringState.y, radius, 0, Math.PI * 2);
+          recCtx.fillStyle = `rgba(${strokeRgb}, 0.08)`;
+          recCtx.fill();
+
+          // Crisp glowing border ring
+          recCtx.shadowColor = `rgba(${strokeRgb}, 0.72)`;
+          recCtx.shadowBlur = 16;
+          recCtx.lineWidth = 2;
+          recCtx.strokeStyle = ringState.gold ? '#ffd166' : '#ff758f';
+          recCtx.stroke();
+          recCtx.restore();
+        }
+
+        // 2. Draw floating language tooltip pill
+        if (activeTooltip.visible && activeTooltip.alpha > 0.02 && activeTooltip.lang && activeTooltip.text) {
+          recCtx.save();
+          recCtx.globalAlpha = activeTooltip.alpha;
+          const padX = 12;
+          const gap = 8;
+          const pillH = 30;
+          recCtx.font = '500 10px "JetBrains Mono", monospace';
+          const langW = recCtx.measureText(activeTooltip.lang).width;
+          recCtx.font = `500 13px ${TOOLTIP_FONT_STACK}`;
+          const phraseW = recCtx.measureText(activeTooltip.text).width;
+          const pillW = padX * 2 + langW + gap + phraseW;
+          const px = Math.max(8, Math.min(activeTooltip.x, window.innerWidth - pillW - 8));
+          const py = Math.max(8, Math.min(activeTooltip.y, window.innerHeight - pillH - 8));
+
+          recCtx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+          recCtx.shadowBlur = 20;
+          recCtx.shadowOffsetY = 6;
+          drawRoundedRectPath(recCtx, px, py, pillW, pillH, 8);
+          recCtx.fillStyle = 'rgba(12, 12, 18, 0.88)';
+          recCtx.fill();
+
+          recCtx.shadowColor = 'transparent';
+          recCtx.shadowBlur = 0;
+          recCtx.shadowOffsetY = 0;
+          recCtx.lineWidth = 1;
+          recCtx.strokeStyle = 'rgba(255, 209, 102, 0.35)';
+          recCtx.stroke();
+
+          recCtx.textBaseline = 'middle';
+          recCtx.textAlign = 'left';
+          const midY = py + pillH * 0.5 + 0.5;
+          recCtx.font = '500 10px "JetBrains Mono", monospace';
+          recCtx.fillStyle = '#ffd166';
+          recCtx.fillText(activeTooltip.lang, px + padX, midY);
+
+          recCtx.font = `500 13px ${TOOLTIP_FONT_STACK}`;
+          recCtx.fillStyle = '#ffffff';
+          recCtx.fillText(activeTooltip.text, px + padX + langW + gap, midY);
+          recCtx.restore();
+        }
+
+        recCtx.restore();
+      }
+
+      btnRecord.addEventListener('click', () => {
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+          mediaRecorder.stop();
+          return;
+        }
+        try {
+          if (!recCanvas.captureStream || typeof MediaRecorder === 'undefined') {
+            showToast('Video recording is not supported in this browser.');
+            return;
+          }
+          // Seed initial frame at exact WebGL resolution before starting stream
+          compositeRecordingFrame({ visible: false, alpha: 0, x: 0, y: 0, scale: 1, gold: false });
+          const stream = recCanvas.captureStream(30);
+          const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+            ? 'video/webm;codecs=vp9'
+            : 'video/webm';
+          recordedChunks = [];
+          mediaRecorder = new MediaRecorder(stream, { mimeType });
+          mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+          };
+          mediaRecorder.onstop = () => {
+            clearInterval(recInterval);
+            btnRecord.classList.remove('recording');
+            recIndicator.classList.remove('active');
+            recTimer.classList.remove('active');
+            recLabel.textContent = 'Record';
+            const blob = new Blob(recordedChunks, { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `word-portrait-${Date.now()}.webm`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('Video saved!');
+          };
+          mediaRecorder.start();
+          recSeconds = 0;
+          recTimer.textContent = '00:00';
+          btnRecord.classList.add('recording');
+          recIndicator.classList.add('active');
+          recTimer.classList.add('active');
+          recLabel.textContent = 'Stop';
+          recInterval = setInterval(() => {
+            recSeconds++;
+            const m = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+            const s = String(recSeconds % 60).padStart(2, '0');
+            recTimer.textContent = `${m}:${s}`;
+          }, 1000);
+          showToast('Recording started...');
+        } catch (err) {
+          console.error(err);
+          showToast('Could not start video recording.');
+        }
+      });
+
       // Photo upload + drag-and-drop support
       let userUploaded = false;
       function loadUserFile(file) {
@@ -1733,27 +2089,27 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
 
       const hudPhase = document.getElementById('hud-phase');
 
-      // Exact 21-second keyframe timeline mapped to potrait-2.jpeg coordinates:
-      //  0:00–0:01  WORD      (~42.0x)  Dead-centre glowing pastel-gold "I love you"
-      //  0:01–0:05  PORTRAIT  (->1.0x)  Fast exponential pull-back, desaturates to B&W
-      //  0:06–0:08  EYE       (~3.0x)   Her eyes (upper right-centre) with natural skin glow
-      //  0:09–0:10  LIPS      (~3.1x)   Warm smile, lips & cheek
-      //  0:11–0:12  NECKLACE  (~3.2x->2.6x) Gold interlocking-rings pendant + maroon ribbed fabric
-      //  0:13–0:15  HAIR      (~2.8x)   Sunlit golden-brown highlights on left hair
-      //  0:16–0:17  PORTRAIT  (1.0x)    2-second full monochrome portrait hold
-      //  0:18–0:21  WORD      (->42.0x) Exponential zoom back into exact centre "I love you"
+      // Exact 24-second keyframe timeline mapped to potrait-2.jpeg coordinates:
+      //  0:00–0:01  WORD      (~14.5x)  Dead-centre glowing pastel-gold "I love you"
+      //  0:01–0:08  PORTRAIT  (->1.0x)  7-second exponential pull-back, desaturates to B&W
+      //  0:09–0:11  EYE       (~5.3x)   Her eyes (upper right-centre) with natural skin glow
+      //  0:12–0:13  LIPS      (~5.5x)   Warm smile, lips & cheek
+      //  0:14–0:16  NECKLACE  (~5.7x->5.1x) Gold interlocking-rings pendant + maroon ribbed fabric
+      //  0:16–0:18  HAIR      (~5.2x)   Sunlit golden-brown highlights on left hair
+      //  0:19–0:21  PORTRAIT  (1.0x)    2-second full monochrome portrait hold
+      //  0:21–0:24  WORD      (->14.5x) Exponential zoom back into exact centre "I love you"
       const SPOT_KEYS = [
-        { t: 5.00, x:  0.00, y:  0.00, mult: 1.00, spot: 0.0, gold: 0.0, phase: 'PORTRAIT' },
-        { t: 6.00, x:  0.62, y:  2.72, mult: 3.00, spot: 1.0, gold: 0.0, phase: 'EYE' },
-        { t: 8.00, x:  0.96, y:  2.74, mult: 3.00, spot: 1.0, gold: 0.0, phase: 'EYE' },
-        { t: 8.85, x:  0.86, y:  1.66, mult: 3.10, spot: 1.0, gold: 0.0, phase: 'LIPS' },
-        { t: 10.35, x: 0.94, y:  1.72, mult: 3.05, spot: 1.0, gold: 0.0, phase: 'LIPS' },
-        { t: 11.05, x: 0.00, y: -0.10, mult: 3.25, spot: 1.0, gold: 1.0, phase: 'NECKLACE' },
-        { t: 11.95, x: 0.00, y: -0.10, mult: 3.20, spot: 1.0, gold: 1.0, phase: 'NECKLACE' },
-        { t: 12.85, x: 0.00, y: -1.85, mult: 2.65, spot: 1.0, gold: 0.15, phase: 'NECKLACE' },
-        { t: 13.55, x: -1.24, y: 1.98, mult: 2.80, spot: 1.0, gold: 0.0, phase: 'HAIR' },
-        { t: 15.10, x: -0.88, y: 3.50, mult: 2.85, spot: 1.0, gold: 0.0, phase: 'HAIR' },
-        { t: 16.00, x:  0.00, y: 0.00, mult: 1.00, spot: 0.0, gold: 0.0, phase: 'PORTRAIT' },
+        { t: 8.00,  x:  0.00, y:  0.00, mult: 1.00, spot: 0.0, gold: 0.0, phase: 'PORTRAIT' },
+        { t: 9.00,  x:  0.62, y:  2.72, mult: 5.30, spot: 1.0, gold: 0.0, phase: 'EYE' },
+        { t: 11.00, x:  0.96, y:  2.74, mult: 5.30, spot: 1.0, gold: 0.0, phase: 'EYE' },
+        { t: 11.85, x:  0.86, y:  1.66, mult: 5.50, spot: 1.0, gold: 0.0, phase: 'LIPS' },
+        { t: 13.35, x:  0.94, y:  1.72, mult: 5.40, spot: 1.0, gold: 0.0, phase: 'LIPS' },
+        { t: 14.05, x:  0.00, y: -0.10, mult: 5.70, spot: 1.0, gold: 1.0, phase: 'NECKLACE' },
+        { t: 14.95, x:  0.00, y: -0.10, mult: 5.55, spot: 1.0, gold: 1.0, phase: 'NECKLACE' },
+        { t: 15.85, x:  0.00, y: -1.85, mult: 5.10, spot: 1.0, gold: 0.15, phase: 'NECKLACE' },
+        { t: 16.55, x: -1.24, y:  1.98, mult: 5.20, spot: 1.0, gold: 0.0, phase: 'HAIR' },
+        { t: 18.10, x: -0.88, y:  3.50, mult: 5.30, spot: 1.0, gold: 0.0, phase: 'HAIR' },
+        { t: 19.00, x:  0.00, y:  0.00, mult: 1.00, spot: 0.0, gold: 0.0, phase: 'PORTRAIT' },
       ];
 
       function easeInOutCubic(x) {
@@ -1797,14 +2153,14 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
             currentZoomT = 0.0;
             targetCamX = 0;
             targetCamY = heroY;
-          } else if (tourElapsed < 5.0) {
-            // 2. Zoom Out (0:01 – 0:05): Fast exponential pull-back to 1.0x B&W portrait
+          } else if (tourElapsed < 8.0) {
+            // 2. Zoom Out (0:01 – 0:08): 7-second exponential pull-back to 1.0x B&W portrait
             activePhase = 'PORTRAIT';
-            const p = (tourElapsed - 1.0) / 4.0;
+            const p = (tourElapsed - 1.0) / 7.0;
             currentZoomT = easeInOutExpo(p);
             targetCamX = 0;
             targetCamY = THREE.MathUtils.lerp(heroY, 0, currentZoomT);
-          } else if (tourElapsed < 16.0) {
+          } else if (tourElapsed < 19.0) {
             // 3–6. Choreographed Spotlight Tour: EYE -> LIPS -> NECKLACE (+maroon) -> HAIR
             let k0 = SPOT_KEYS[0];
             let k1 = SPOT_KEYS[SPOT_KEYS.length - 1];
@@ -1829,19 +2185,19 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
               targetSpot.set(sx, sy);
               desiredSpotActive = autoSpot;
             }
-            // Frame camera smoothly near the spotlighted feature while showing surrounding portrait
-            targetCamX = sx * THREE.MathUtils.lerp(0.0, 0.72, autoSpot);
-            targetCamY = sy * THREE.MathUtils.lerp(0.0, 0.72, autoSpot);
-          } else if (tourElapsed < 18.0) {
-            // 7. Full Reveal (0:16 – 0:18): Hold full 1.0x monochrome portrait for 2 seconds
+            // Keep camera centered on each spotlighted feature at 5x+ zoom
+            targetCamX = sx * THREE.MathUtils.lerp(0.0, 0.98, autoSpot);
+            targetCamY = sy * THREE.MathUtils.lerp(0.0, 0.98, autoSpot);
+          } else if (tourElapsed < 21.0) {
+            // 7. Full Reveal (0:19 – 0:21): Hold full 1.0x monochrome portrait for 2 seconds
             activePhase = 'PORTRAIT';
             currentZoomT = 1.0;
             targetCamX = 0;
             targetCamY = 0;
           } else {
-            // 8. End / Loop (0:18 – 0:21): Exponential zoom back into exact centre "I love you"
+            // 8. End / Loop (0:21 – 0:24): Exponential zoom back into exact centre "I love you"
             activePhase = 'WORD';
-            const p = (tourElapsed - 18.0) / 3.0;
+            const p = (tourElapsed - 21.0) / 3.0;
             currentZoomT = 1.0 - easeInOutExpo(p);
             targetCamX = 0;
             targetCamY = THREE.MathUtils.lerp(0, heroY, 1.0 - currentZoomT);
@@ -1856,10 +2212,10 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         const closeFactor = easeInOutSine(THREE.MathUtils.clamp(1.0 - currentZoomT * 1.15, 0.0, 1.0));
         material.uniforms.uCloseFactor.value = closeFactor;
 
-        // Shrink spotlight cone gracefully when zoomed in so 3D hover feels surgical
+        // Tight spotlight cone focused closely around the pink cursor ring
         material.uniforms.uSpotRadius.value = THREE.MathUtils.lerp(
-          0.44,
-          1.85,
+          0.24,
+          1.05,
           Math.pow(currentZoomT, 0.65)
         );
 
@@ -1901,6 +2257,35 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         spotStrength = THREE.MathUtils.lerp(spotStrength, desiredSpotActive, 0.08);
         material.uniforms.uMouse.value.copy(smoothSpot);
         material.uniforms.uSpotActive.value = spotStrength;
+
+        // Record world-space trail points for the GPU spotlight effect (< 1s fade)
+        if (spotStrength > 0.08) {
+          const prev = trailHistory[trailHistory.length - 1];
+          const movedEnough = !prev || Math.hypot(smoothSpot.x - prev.x, smoothSpot.y - prev.y) > 0.045;
+          if (movedEnough || elapsed - lastTrailPushTime > 0.055) {
+            trailHistory.push({ x: smoothSpot.x, y: smoothSpot.y, t: elapsed, s: spotStrength });
+            lastTrailPushTime = elapsed;
+          }
+        }
+        while (trailHistory.length > 0 && elapsed - trailHistory[0].t > TRAIL_LIFETIME) {
+          trailHistory.shift();
+        }
+        const uTrailPosArr = material.uniforms.uTrailPos.value;
+        const uTrailWArr = material.uniforms.uTrailWeight.value;
+        const step = Math.max(1, trailHistory.length / TRAIL_COUNT);
+        for (let i = 0; i < TRAIL_COUNT; i++) {
+          const idx = trailHistory.length - 1 - Math.floor(i * step);
+          if (idx >= 0 && trailHistory[idx]) {
+            const pt = trailHistory[idx];
+            const life = Math.max(0, 1.0 - (elapsed - pt.t) / TRAIL_LIFETIME);
+            uTrailPosArr[i].set(pt.x, pt.y);
+            uTrailWArr[i] = Math.pow(life, 1.35) * pt.s * 0.95;
+          } else {
+            uTrailPosArr[i].set(999, 999);
+            uTrailWArr[i] = 0.0;
+          }
+        }
+
         material.uniforms.uGoldBoost.value = THREE.MathUtils.lerp(
           material.uniforms.uGoldBoost.value,
           desiredGoldBoost,
@@ -1908,7 +2293,8 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         );
 
         // Transition between colourful zoomed-in text and monochrome portrait
-        const zoomReveal = THREE.MathUtils.clamp(1.0 - currentZoomT * 2.1, 0.0, 1.0);
+        // Tuned for MAX_ZOOM_MULT = 14.5 so 5.1x–5.7x stops remain pure B&W outside spotlight
+        const zoomReveal = THREE.MathUtils.clamp(1.0 - currentZoomT * 3.15, 0.0, 1.0);
         material.uniforms.uZoomReveal.value = easeInOutSine(zoomReveal);
 
         // Update live zoom multiplier HUD & slider
@@ -1916,7 +2302,56 @@ vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
         hudZoom.textContent = `${zoomFactor.toFixed(1)}x`;
         zoomBar.value = currentZoomT.toFixed(3);
 
+        // Update circular pink-border cursor & live language tooltip
+        const ringState = { visible: false, x: 0, y: 0, scale: 1, alpha: 0, gold: false };
+
+        if (userPointerActive && !overControl) {
+          const ringScale = isDragging ? 0.84 : 1.0;
+          cursorRing.style.transform = `translate3d(${(pointerScreenX - 22).toFixed(1)}px, ${(pointerScreenY - 22).toFixed(1)}px, 0) scale(${ringScale})`;
+          cursorRing.style.opacity = '1';
+          cursorRing.classList.remove('gold');
+          ringState.visible = true;
+          ringState.x = pointerScreenX;
+          ringState.y = pointerScreenY;
+          ringState.scale = ringScale;
+          ringState.alpha = 1.0;
+          ringState.gold = false;
+          if (isDragging) {
+            tooltipEl.style.opacity = '0';
+            activeTooltip.visible = false;
+          }
+        } else if (!userPointerActive && spotStrength > 0.08 && !overControl) {
+          cursorProj.set(smoothSpot.x, smoothSpot.y, 0).project(camera);
+          const sx = (cursorProj.x * 0.5 + 0.5) * window.innerWidth;
+          const sy = (-cursorProj.y * 0.5 + 0.5) * window.innerHeight;
+          const ringScale = 0.92 + 0.14 * spotStrength;
+          const alpha = Math.min(0.95, spotStrength);
+          const isGold = material.uniforms.uGoldBoost.value > 0.35;
+          cursorRing.style.transform = `translate3d(${(sx - 22).toFixed(1)}px, ${(sy - 22).toFixed(1)}px, 0) scale(${ringScale.toFixed(3)})`;
+          cursorRing.style.opacity = alpha.toFixed(3);
+          cursorRing.classList.toggle('gold', isGold);
+          ringState.visible = true;
+          ringState.x = sx;
+          ringState.y = sy;
+          ringState.scale = ringScale;
+          ringState.alpha = alpha;
+          ringState.gold = isGold;
+          // Show language pill for whatever word the Auto Tour spotlight is currently pointing at
+          applyTooltipUI(findHoveredPhrase(smoothSpot.x, smoothSpot.y), sx, sy, alpha);
+        } else {
+          cursorRing.style.opacity = '0';
+          if (!userPointerActive) {
+            tooltipEl.style.opacity = '0';
+            activeTooltip.visible = false;
+          }
+        }
+
         composer.render();
+
+        // Composite WebGL frame + cursor ring + language tooltip into recording stream
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+          compositeRecordingFrame(ringState);
+        }
       }
 
       animate();

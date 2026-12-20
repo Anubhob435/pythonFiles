@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JS Terminal Code Animation</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      color: #e8e8ee;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+
+    #controls {
+      position: fixed;
+      right: 20px;
+      bottom: 18px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(12, 13, 20, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      padding: 7px 12px;
+      border-radius: 999px;
+    }
+
+    .speed-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      color: rgba(220, 227, 239, 0.72);
+      padding-right: 4px;
+    }
+
+    #speed-bar {
+      width: 72px;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      outline: none;
+      cursor: pointer;
+    }
+
+    #speed-bar::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #ffd166;
+      box-shadow: 0 0 8px rgba(255, 209, 102, 0.85);
+      cursor: pointer;
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.06);
+      color: #f0f0f5;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 11px;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: background 0.18s, border-color 0.18s, transform 0.12s;
+    }
+
+    .btn:hover {
+      background: rgba(255, 209, 102, 0.16);
+      border-color: rgba(255, 209, 102, 0.55);
+      color: #ffd166;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    #btn-record {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: linear-gradient(135deg, rgba(255, 117, 143, 0.34), rgba(255, 175, 92, 0.28));
+      border-color: rgba(255, 170, 160, 0.42);
+      color: #fff2f0;
+    }
+
+    #btn-record:hover {
+      background: linear-gradient(135deg, rgba(255, 117, 143, 0.52), rgba(255, 175, 92, 0.44));
+      border-color: rgba(255, 209, 102, 0.72);
+      color: #fff8e7;
+    }
+
+    #btn-record.recording {
+      background: linear-gradient(135deg, rgba(220, 38, 38, 0.65), rgba(234, 88, 12, 0.55));
+      border-color: rgba(255, 160, 130, 0.75);
+      color: #fff5f0;
+    }
+
+    #rec-indicator {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ffd166;
+      box-shadow: 0 0 8px rgba(255, 209, 102, 0.9);
+      display: none;
+      animation: pulse-rec 1.1s infinite ease-in-out;
+    }
+
+    #rec-indicator.active {
+      display: inline-block;
+    }
+
+    @keyframes pulse-rec {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    #rec-timer {
+      display: none;
+      font-size: 11px;
+      color: #ffd166;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 209, 102, 0.25);
+      border-radius: 999px;
+      padding: 4px 8px;
+      letter-spacing: 0.04em;
+    }
+
+    #rec-timer.active {
+      display: inline-block;
+    }
+
+    #toast {
+      position: fixed;
+      top: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(14, 15, 22, 0.9);
+      border: 1px solid rgba(255, 209, 102, 0.32);
+      font-size: 12px;
+      color: #fff4df;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div id="toast">Message</div>
+
+  <div id="controls">
+    <label class="speed-wrap" for="speed-bar">
+      <span id="speed-val">1.6x</span>
+      <input id="speed-bar" type="range" min="0.5" max="4" step="0.1" value="1.6" title="Typing speed" />
+    </label>
+    <button class="btn" id="btn-play">Pause</button>
+    <button class="btn" id="btn-replay">Replay</button>
+    <button class="btn" id="btn-record" title="Record animation as WebM video">
+      <span id="rec-indicator"></span>
+      <span id="rec-label">Record</span>
+    </button>
+    <span id="rec-timer">00:00</span>
+  </div>
+
+  <script>
+    (() => {
+      // Rich JS / Three.js / GLSL source printed continuously in the terminal
+      const CODE_LINES = [
+        "$ node build-portrait.js --langs=52 --words=8200 --loop=24s",
+        "[init] loading Google Fonts (Noto Sans subsets + JetBrains Mono)...",
+        "[atlas] packing 52 multilingual phrases into 4096x4096 CanvasTexture...",
+        "",
+        "import * as THREE from 'three';",
+        "import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';",
+        "import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';",
+        "import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';",
+        "import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';",
+        "",
+        "const TARGET_WORDS = 8200;",
+        "const MAX_ZOOM_MULT = 14.5;",
+        "const TOUR_DURATION = 24.0;",
+        "const TRAIL_COUNT = 14;",
+        "const TRAIL_LIFETIME = 0.80;",
+        "",
+        "const PHRASES = [",
+        "  { lang: 'ENGLISH',    text: 'I love you' },",
+        "  { lang: 'HINDI',      text: 'Main tumse pyaar karta hoon' },",
+        "  { lang: 'FRENCH',     text: \"Je t'aime\" },",
+        "  { lang: 'SPANISH',    text: 'Te amo' },",
+        "  { lang: 'ITALIAN',    text: 'Ti amo' },",
+        "  { lang: 'GERMAN',     text: 'Ich liebe dich' },",
+        "  { lang: 'PORTUGUESE', text: 'Eu te amo' },",
+        "  { lang: 'JAPANESE',   text: 'Aishiteru' },",
+        "  { lang: 'KOREAN',     text: 'Saranghae' },",
+        "  { lang: 'SWAHILI',    text: 'Nakupenda' },",
+        "  { lang: 'TURKISH',    text: 'Seni seviyorum' },",
+        "  { lang: 'DUTCH',      text: 'Ik hou van jou' },",
+        "];",
+        "",
+        "function createPhraseAtlas(phrases, maxTexSize = 4096) {",
+        "  const cols = 4;",
+        "  const rows = Math.ceil(phrases.length / cols);",
+        "  const cellW = maxTexSize / cols;",
+        "  const cellH = maxTexSize / rows;",
+        "  const canvas = document.createElement('canvas');",
+        "  canvas.width = maxTexSize;",
+        "  canvas.height = maxTexSize;",
+        "  const ctx = canvas.getContext('2d');",
+        "  ctx.fillStyle = '#ffffff';",
+        "  ctx.textBaseline = 'middle';",
+        "",
+        "  const metadata = phrases.map((item, i) => {",
+        "    const col = i % cols;",
+        "    const row = Math.floor(i / cols);",
+        "    const x = col * cellW + 24;",
+        "    const y = row * cellH + cellH * 0.52;",
+        "    const drawW = Math.min(ctx.measureText(item.text).width, cellW - 48);",
+        "    ctx.fillText(item.text, x, y, cellW - 48);",
+        "    return { ...item, rect: [x / maxTexSize, 1 - (row + 1) * cellH / maxTexSize, drawW / maxTexSize, cellH / maxTexSize], aspect: drawW / cellH };",
+        "  });",
+        "",
+        "  const texture = new THREE.CanvasTexture(canvas);",
+        "  texture.minFilter = THREE.LinearMipmapLinearFilter;",
+        "  texture.anisotropy = 8;",
+        "  return { texture, metadata };",
+        "}",
+        "",
+        "// vertex.glsl — 3D overlapping layers, gentle drift & cursor trail",
+        "const vertexShader = `",
+        "  attribute vec4 aAtlasRect;",
+        "  attribute vec3 aWordTint;",
+        "  attribute vec4 aMotion;",
+        "  uniform vec2 uMouse;",
+        "  uniform float uSpotRadius;",
+        "  uniform vec2 uTrailPos[14];",
+        "  uniform float uTrailWeight[14];",
+        "  uniform float uTime;",
+        "",
+        "  void main() {",
+        "    float t = uTime * aMotion.y + aMotion.x;",
+        "    vec3 drift = vec3(sin(t * 0.52) * 0.011, cos(t * 0.43) * 0.008, sin(t * 0.65) * 0.012);",
+        "    vec3 center = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz + vec3(drift.xy, aMotion.z + drift.z);",
+        "    float spot = smoothstep(uSpotRadius, 0.0, length(center.xy - uMouse));",
+        "    for (int i = 0; i < 14; i++) {",
+        "      float tw = uTrailWeight[i];",
+        "      spot = max(spot, smoothstep(uSpotRadius * mix(0.62, 1.0, tw), 0.0, length(center.xy - uTrailPos[i])) * tw);",
+        "    }",
+        "    center.z += min(spot * (0.28 * zoomBoost + hoverWave), maxSafeLift);",
+        "    gl_Position = projectionMatrix * viewMatrix * vec4(center + tiltMat * localScaled, 1.0);",
+        "  }",
+        "`;",
+        "",
+        "// fragment.glsl — monochrome portrait, colour reveal & gold bloom",
+        "const fragmentShader = `",
+        "  void main() {",
+        "    float rawAlpha = texture2D(uAtlasTex, vAtlasUv).a;",
+        "    if (rawAlpha < 0.02) discard;",
+        "    vec3 photoRgb = texture2D(uPhotoTex, clamp(vPhotoUv, 0.0, 1.0)).rgb;",
+        "    float luma = dot(photoRgb, vec3(0.299, 0.587, 0.114));",
+        "    float bw = smoothstep(0.03, 0.86, pow(max(luma, 0.0), 0.82));",
+        "    vec3 portraitBw = vec3(bw * mix(0.76, 1.14, vLayerNorm)) * vShimmer;",
+        "    vec3 goldBloom = vec3(0.46, 0.30, 0.07) * vSpot * uGoldBoost;",
+        "    vec3 spotColor = vividPhoto + vec3(0.32, 0.24, 0.22) * vSpec + goldBloom;",
+        "    vec3 finalColor = mix(portraitBw, spotColor, vSpot);",
+        "    finalColor = mix(finalColor, zoomWordColor, uZoomReveal);",
+        "    gl_FragColor = vec4(finalColor, clamp(pow(rawAlpha, 0.54) * visibility, 0.0, 1.0));",
+        "  }",
+        "`;",
+        "",
+        "const SPOT_KEYS = [",
+        "  { t:  8.00, x:  0.00, y:  0.00, mult: 1.00, phase: 'PORTRAIT' },",
+        "  { t:  9.00, x:  0.62, y:  2.72, mult: 5.30, phase: 'EYE' },",
+        "  { t: 11.85, x:  0.86, y:  1.66, mult: 5.50, phase: 'LIPS' },",
+        "  { t: 14.05, x:  0.00, y: -0.10, mult: 5.70, phase: 'NECKLACE', gold: 1.0 },",
+        "  { t: 16.55, x: -1.24, y:  1.98, mult: 5.20, phase: 'HAIR' },",
+        "  { t: 19.00, x:  0.00, y:  0.00, mult: 1.00, phase: 'PORTRAIT' },",
+        "];",
+        "",
+        "const composer = new EffectComposer(renderer);",
+        "composer.addPass(new RenderPass(scene, camera));",
+        "composer.addPass(new UnrealBloomPass(res, 0.52, 0.42, 0.82));",
+        "composer.addPass(new ShaderPass(RadialBlurShader));",
+        "",
+        "function animate() {",
+        "  requestAnimationFrame(animate);",
+        "  const dt = Math.min(clock.getDelta(), 0.05);",
+        "  tourElapsed = (tourElapsed + dt) % TOUR_DURATION;",
+        "  const z = Z_MIN * Math.pow(Z_MAX / Z_MIN, currentZoomT);",
+        "  material.uniforms.uTime.value = clock.elapsedTime;",
+        "  material.uniforms.uMouse.value.copy(smoothSpot);",
+        "  material.uniforms.uSpotRadius.value = THREE.MathUtils.lerp(0.24, 1.05, Math.pow(currentZoomT, 0.65));",
+        "  material.uniforms.uZoomReveal.value = easeInOutSine(Math.max(0, 1.0 - currentZoomT * 3.15));",
+        "  camera.position.set(smoothCamX + parallaxX, smoothCamY + parallaxY, parallaxZ);",
+        "  camera.lookAt(smoothCamX, smoothCamY, 0);",
+        "  composer.render();",
+        "  if (isRecording) compositeRecordingFrame(ringState);",
+        "}",
+        "",
+        "animate();",
+        "[ready] 8,214 instanced words mounted — 60 FPS WebGL stream active",
+        "[loop] seamless 0:00 -> 0:24 cycle (14.5x -> 1.0x -> 5.5x -> 14.5x)",
+      ];
+
+      // Pre-tokenize each line for fast 60 FPS syntax-highlighted canvas rendering
+      const KEYWORDS = new Set([
+        'import', 'from', 'const', 'let', 'var', 'function', 'return', 'new',
+        'for', 'if', 'else', 'while', 'void', 'float', 'int', 'vec2', 'vec3',
+        'vec4', 'mat3', 'uniform', 'attribute', 'varying', 'discard', 'true', 'false',
+      ]);
+
+      const TOKEN_COLORS = {
+        keyword: '#ff758f',
+        fn: '#ffd166',
+        str: '#7ae582',
+        num: '#f4a261',
+        comment: '#6b7a94',
+        prompt: '#7dd3fc',
+        tag: '#c77dff',
+        plain: '#dce3ef',
+      };
+
+      function tokenizeLine(line) {
+        const trimmed = line.trimStart();
+        if (trimmed.startsWith('$ ')) return [{ text: line, color: TOKEN_COLORS.prompt }];
+        if (trimmed.startsWith('[init]') || trimmed.startsWith('[atlas]') || trimmed.startsWith('[ready]') || trimmed.startsWith('[loop]')) {
+          const endIdx = line.indexOf(']') + 1;
+          return [
+            { text: line.slice(0, endIdx), color: TOKEN_COLORS.tag },
+            { text: line.slice(endIdx), color: TOKEN_COLORS.str },
+          ];
+        }
+        if (trimmed.startsWith('//')) return [{ text: line, color: TOKEN_COLORS.comment }];
+
+        const tokens = [];
+        const re = /('(?:\\.|[^'])*'|"(?:\\.|[^"])*"|`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b(?=\s*\()|\b[A-Za-z_]\w*\b|\/\/.*$|.)/g;
+        let m;
+        while ((m = re.exec(line)) !== null) {
+          const tok = m[0];
+          if (tok.startsWith('//')) {
+            tokens.push({ text: tok, color: TOKEN_COLORS.comment });
+          } else if (tok.startsWith("'") || tok.startsWith('"') || tok === '`') {
+            tokens.push({ text: tok, color: TOKEN_COLORS.str });
+          } else if (/^\d/.test(tok)) {
+            tokens.push({ text: tok, color: TOKEN_COLORS.num });
+          } else if (KEYWORDS.has(tok)) {
+            tokens.push({ text: tok, color: TOKEN_COLORS.keyword });
+          } else if (/^[A-Za-z_]\w*$/.test(tok)) {
+            const nextChar = line[re.lastIndex] || '';
+            const afterRest = line.slice(re.lastIndex);
+            if (/^\s*\(/.test(afterRest) || nextChar === '(') {
+              tokens.push({ text: tok, color: TOKEN_COLORS.fn });
+            } else {
+              tokens.push({ text: tok, color: TOKEN_COLORS.plain });
+            }
+          } else {
+            tokens.push({ text: tok, color: TOKEN_COLORS.plain });
+          }
+        }
+        return tokens;
+      }
+
+      const TOKENIZED_LINES = CODE_LINES.map(tokenizeLine);
+      const TOTAL_CHARS = CODE_LINES.reduce((sum, l) => sum + l.length + 1, 0);
+
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d');
+
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resize() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(viewW * dpr);
+        canvas.height = Math.floor(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      // Typing & smooth scroll state
+      let isPlaying = true;
+      let speedMult = 1.6;
+      const BASE_CHARS_PER_SEC = 85;
+      let lineIdx = 0;
+      let colIdx = 0;
+      let charAccum = 0;
+      let endPause = 0;
+      let smoothScrollLine = 0;
+      let elapsed = 0;
+
+      function resetAnim() {
+        lineIdx = 0;
+        colIdx = 0;
+        charAccum = 0;
+        endPause = 0;
+        smoothScrollLine = 0;
+      }
+
+      function drawRoundedRect(x, y, w, h, r) {
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(x, y, w, h, r);
+        } else {
+          ctx.moveTo(x + r, y);
+          ctx.lineTo(x + w - r, y);
+          ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+          ctx.lineTo(x + w, y + h - r);
+          ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+          ctx.lineTo(x + r, y + h);
+          ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+          ctx.lineTo(x, y + r);
+          ctx.quadraticCurveTo(x, y, x + r, y);
+          ctx.closePath();
+        }
+      }
+
+      function charsCompleted() {
+        let total = colIdx;
+        for (let i = 0; i < lineIdx; i++) total += CODE_LINES[i].length + 1;
+        return Math.min(total, TOTAL_CHARS);
+      }
+
+      function renderFrame(dt) {
+        elapsed += dt;
+
+        // Advance fast terminal stream
+        if (isPlaying) {
+          if (endPause > 0) {
+            endPause -= dt;
+            if (endPause <= 0) resetAnim();
+          } else {
+            charAccum += dt * BASE_CHARS_PER_SEC * speedMult;
+            while (charAccum >= 1) {
+              charAccum -= 1;
+              if (lineIdx >= CODE_LINES.length) {
+                endPause = 2.0;
+                break;
+              }
+              const currentLen = CODE_LINES[lineIdx].length;
+              if (colIdx < currentLen) {
+                colIdx++;
+              } else {
+                lineIdx++;
+                colIdx = 0;
+                if (lineIdx >= CODE_LINES.length) {
+                  endPause = 2.0;
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        // Pure black canvas background (clean for editing/screen-blend overlays)
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Terminal window frame dimensions
+        const winW = Math.min(1040, Math.max(320, viewW * 0.90));
+        const winH = Math.min(640, Math.max(260, viewH * 0.78));
+        const winX = Math.round((viewW - winW) * 0.5);
+        const winY = Math.round((viewH - winH) * 0.5);
+        const radius = 16;
+        const headerH = 40;
+        const statusH = 30;
+        const codeTop = winY + headerH + 10;
+        const codeBottom = winY + winH - statusH - 10;
+        const codeViewportH = Math.max(80, codeBottom - codeTop);
+
+        const fontSize = Math.min(14.5, Math.max(10.5, winW / 68));
+        const lineH = Math.round(fontSize * 1.62);
+        const visibleLines = Math.max(4, Math.floor(codeViewportH / lineH));
+        const gutterW = Math.round(fontSize * 3.6);
+        const codeStartX = winX + gutterW + 14;
+        const fontStr = `400 ${fontSize}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+
+        // Smooth auto-scroll keeping active typing line near bottom comfortably
+        const targetScroll = Math.max(0, Math.min(lineIdx, CODE_LINES.length - 1) - (visibleLines - 2));
+        smoothScrollLine += (targetScroll - smoothScrollLine) * Math.min(1, dt * 10);
+
+        // Window backdrop & border
+        ctx.save();
+        drawRoundedRect(winX, winY, winW, winH, radius);
+        ctx.fillStyle = '#0b0d14';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+        ctx.shadowBlur = 40;
+        ctx.shadowOffsetY = 16;
+        ctx.fill();
+
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+        ctx.stroke();
+
+        // Clip everything cleanly inside rounded terminal window
+        ctx.clip();
+
+        // Top macOS titlebar
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+        ctx.fillRect(winX, winY, winW, headerH);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+        ctx.fillRect(winX, winY + headerH - 1, winW, 1);
+
+        const dotY = winY + headerH * 0.5;
+        const dots = ['#ff5f56', '#ffbd2e', '#27c93f'];
+        dots.forEach((c, idx) => {
+          ctx.beginPath();
+          ctx.arc(winX + 20 + idx * 18, dotY, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = c;
+          ctx.fill();
+        });
+
+        ctx.font = '500 11.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(210, 220, 238, 0.62)';
+        ctx.fillText('word-portrait.js — three.js • glsl', winX + winW * 0.5, dotY);
+
+        // Gutter divider
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.fillRect(winX + gutterW, winY + headerH, 1, winH - headerH - statusH);
+
+        // Clip code area
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(winX, winY + headerH, winW, winH - headerH - statusH);
+        ctx.clip();
+
+        ctx.font = fontStr;
+        ctx.textBaseline = 'middle';
+
+        const firstLine = Math.max(0, Math.floor(smoothScrollLine) - 1);
+        const lastLine = Math.min(Math.min(lineIdx, CODE_LINES.length - 1), Math.ceil(smoothScrollLine + visibleLines + 1));
+
+        for (let i = firstLine; i <= lastLine; i++) {
+          const drawY = codeTop + (i - smoothScrollLine) * lineH + lineH * 0.5;
+          const isActive = i === lineIdx && endPause <= 0;
+
+          if (isActive) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.038)';
+            ctx.fillRect(winX, drawY - lineH * 0.5, winW, lineH);
+          }
+
+          // Line number
+          ctx.textAlign = 'right';
+          ctx.fillStyle = isActive ? 'rgba(255, 209, 102, 0.85)' : 'rgba(148, 163, 184, 0.36)';
+          ctx.fillText(String(i + 1), winX + gutterW - 12, drawY);
+
+          // Syntax-highlighted tokens clipped to current typed column on active line
+          const maxChars = i < lineIdx ? CODE_LINES[i].length : colIdx;
+          const tokens = TOKENIZED_LINES[i];
+          ctx.textAlign = 'left';
+          let cursorX = codeStartX;
+          let emitted = 0;
+
+          for (const tok of tokens) {
+            if (emitted >= maxChars) break;
+            const take = Math.min(tok.text.length, maxChars - emitted);
+            const slice = take === tok.text.length ? tok.text : tok.text.slice(0, take);
+            ctx.fillStyle = tok.color;
+            ctx.fillText(slice, cursorX, drawY);
+            cursorX += ctx.measureText(slice).width;
+            emitted += take;
+          }
+
+          // Blinking golden caret at end of active line
+          if (i === Math.min(lineIdx, CODE_LINES.length - 1) && (elapsed % 0.85) < 0.48) {
+            ctx.fillStyle = '#ffd166';
+            ctx.fillRect(cursorX + 2, drawY - fontSize * 0.52, Math.max(7, fontSize * 0.54), fontSize * 1.06);
+          }
+        }
+        ctx.restore();
+
+        // Bottom status bar
+        const statusY = winY + winH - statusH;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+        ctx.fillRect(winX, statusY, winW, statusH);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+        ctx.fillRect(winX, statusY, winW, 1);
+
+        const midStatusY = statusY + statusH * 0.5;
+        const pulse = 0.65 + 0.35 * Math.sin(elapsed * 4.5);
+        ctx.beginPath();
+        ctx.arc(winX + 18, midStatusY, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(122, 229, 130, ${pulse.toFixed(3)})`;
+        ctx.fill();
+
+        const pct = Math.round((charsCompleted() / TOTAL_CHARS) * 100);
+        const dispLine = Math.min(lineIdx + 1, CODE_LINES.length);
+        ctx.font = '400 10.5px "JetBrains Mono", monospace';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(210, 220, 238, 0.62)';
+        ctx.fillText('live   three.js · glsl   UTF-8', winX + 30, midStatusY);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(255, 209, 102, 0.78)';
+        ctx.fillText(`Ln ${dispLine}, Col ${colIdx + 1}   ${pct}%`, winX + winW - 18, midStatusY);
+
+        ctx.restore();
+      }
+
+      // Toast helper
+      let toastTimeout = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.style.opacity = '1';
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          el.style.opacity = '0';
+        }, 2400);
+      }
+
+      // Controls
+      const speedBar = document.getElementById('speed-bar');
+      const speedVal = document.getElementById('speed-val');
+      const btnPlay = document.getElementById('btn-play');
+      const btnReplay = document.getElementById('btn-replay');
+      const btnRecord = document.getElementById('btn-record');
+      const recLabel = document.getElementById('rec-label');
+      const recIndicator = document.getElementById('rec-indicator');
+      const recTimer = document.getElementById('rec-timer');
+
+      speedBar.addEventListener('input', (e) => {
+        speedMult = parseFloat(e.target.value);
+        speedVal.textContent = `${speedMult.toFixed(1)}x`;
+      });
+
+      btnPlay.addEventListener('click', () => {
+        isPlaying = !isPlaying;
+        btnPlay.textContent = isPlaying ? 'Pause' : 'Play';
+      });
+
+      btnReplay.addEventListener('click', () => {
+        resetAnim();
+        isPlaying = true;
+        btnPlay.textContent = 'Pause';
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          btnPlay.click();
+        } else if (e.code === 'KeyR') {
+          btnReplay.click();
+        }
+      });
+
+      // WebM Video Recording (captures clean terminal canvas only — no buttons/toast)
+      let mediaRecorder = null;
+      let recordedChunks = [];
+      let recInterval = null;
+      let recSeconds = 0;
+
+      btnRecord.addEventListener('click', () => {
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+          mediaRecorder.stop();
+          return;
+        }
+        try {
+          if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+            showToast('Video recording is not supported in this browser.');
+            return;
+          }
+          const stream = canvas.captureStream(30);
+          const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+            ? 'video/webm;codecs=vp9'
+            : 'video/webm';
+          recordedChunks = [];
+          mediaRecorder = new MediaRecorder(stream, { mimeType });
+          mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+          };
+          mediaRecorder.onstop = () => {
+            clearInterval(recInterval);
+            btnRecord.classList.remove('recording');
+            recIndicator.classList.remove('active');
+            recTimer.classList.remove('active');
+            recLabel.textContent = 'Record';
+            const blob = new Blob(recordedChunks, { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `js-terminal-${Date.now()}.webm`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('Video saved!');
+          };
+          mediaRecorder.start();
+          recSeconds = 0;
+          recTimer.textContent = '00:00';
+          btnRecord.classList.add('recording');
+          recIndicator.classList.add('active');
+          recTimer.classList.add('active');
+          recLabel.textContent = 'Stop';
+          recInterval = setInterval(() => {
+            recSeconds++;
+            const m = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+            const s = String(recSeconds % 60).padStart(2, '0');
+            recTimer.textContent = `${m}:${s}`;
+          }, 1000);
+          showToast('Recording started...');
+        } catch (err) {
+          console.error(err);
+          showToast('Could not start video recording.');
+        }
+      });
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        renderFrame(dt);
+        requestAnimationFrame(loop);
+      }
+
+      (document.fonts ? document.fonts.ready : Promise.resolve()).finally(() => {
+        lastTime = performance.now();
+        requestAnimationFrame(loop);
+      });
+    })();
+  </script>
+</body>
+</html>
