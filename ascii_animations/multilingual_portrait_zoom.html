@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>52-Language Portrait Zoom · Three.js InstancedMesh</title>
+
+  <!-- Noto Sans Font Subsets for Native Indic, Arabic, CJK & Global Ligature Shaping -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans:wght@500;600;700&family=Noto+Sans+Arabic:wght@600&family=Noto+Sans+Bengali:wght@600&family=Noto+Sans+Devanagari:wght@600&family=Noto+Sans+Gujarati:wght@600&family=Noto+Sans+Gurmukhi:wght@600&family=Noto+Sans+Hebrew:wght@600&family=Noto+Sans+JP:wght@600&family=Noto+Sans+Kannada:wght@600&family=Noto+Sans+KR:wght@600&family=Noto+Sans+Malayalam:wght@600&family=Noto+Sans+SC:wght@600&family=Noto+Sans+Tamil:wght@600&family=Noto+Sans+Telugu:wght@600&family=Noto+Sans+Thai:wght@600&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #000000;
+      color: #f6f0f2;
+      font-family: 'Noto Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .glass {
+      background: rgba(10, 8, 12, 0.62);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 210, 220, 0.14);
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.58);
+    }
+
+    /* Minimal Top HUD */
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .hud-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(255, 238, 242, 0.85);
+      pointer-events: auto;
+    }
+
+    .hud-stat strong {
+      color: #ffd166;
+      font-weight: 500;
+      margin-left: 4px;
+    }
+
+    .hud-btn {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 220, 228, 0.18);
+      color: #fff2f5;
+      font-size: 11px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      letter-spacing: 0.05em;
+      transition: background 0.15s ease, border-color 0.15s ease;
+      pointer-events: auto;
+    }
+
+    .hud-btn:hover {
+      background: rgba(255, 117, 143, 0.24);
+      border-color: rgba(255, 160, 180, 0.45);
+    }
+
+    .hud-btn.active {
+      background: rgba(255, 195, 102, 0.20);
+      border-color: rgba(255, 209, 102, 0.55);
+      color: #ffe8a3;
+    }
+
+    /* Floating Language Tooltip */
+    #tooltip {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 35;
+      pointer-events: none;
+      padding: 6px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      color: #fff;
+      opacity: 0;
+      transition: opacity 0.14s ease;
+      white-space: nowrap;
+      will-change: transform, opacity;
+    }
+
+    #tooltip .lang {
+      font-size: 9.5px;
+      letter-spacing: 0.12em;
+      color: #ffd166;
+      margin-right: 7px;
+      text-transform: uppercase;
+    }
+
+    /* Optional Subtle Typing GLSL Code Overlay */
+    #code-overlay {
+      position: fixed;
+      left: 16px;
+      bottom: 16px;
+      z-index: 15;
+      max-width: 390px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 10.5px;
+      line-height: 1.5;
+      color: rgba(215, 225, 240, 0.72);
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+      overflow: hidden;
+    }
+
+    #code-overlay .kw { color: #ff758f; }
+    #code-overlay .fn { color: #ffd166; }
+    #code-overlay .cm { color: rgba(190, 200, 215, 0.45); }
+    #code-caret {
+      display: inline-block;
+      width: 6px;
+      height: 11px;
+      background: #ffd166;
+      vertical-align: middle;
+      animation: blink 0.9s step-end infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    /* Compact Bottom-Right Controls */
+    #mini-controls {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 999px;
+      transition: opacity 0.25s ease;
+    }
+
+    #zoom-bar {
+      width: 110px;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      outline: none;
+      cursor: pointer;
+    }
+
+    #zoom-bar::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffd166;
+      box-shadow: 0 0 10px rgba(255, 209, 102, 0.85);
+      cursor: pointer;
+    }
+
+    /* Loading & file:// Fallback */
+    #loading-overlay, #fallback-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.86);
+      backdrop-filter: blur(8px);
+      transition: opacity 0.35s ease;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .modal-card {
+      max-width: 420px;
+      width: calc(100% - 32px);
+      padding: 26px;
+      border-radius: 20px;
+      text-align: center;
+    }
+
+    .modal-card h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      font-weight: 600;
+      color: #fff4f6;
+    }
+
+    .modal-card p {
+      margin: 0 0 18px;
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: rgba(255, 224, 232, 0.72);
+    }
+
+    .primary-btn {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 209, 102, 0.45);
+      background: linear-gradient(135deg, rgba(255, 117, 143, 0.85), rgba(255, 175, 92, 0.85));
+      color: #14050a;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    @media (max-width: 720px) {
+      #code-overlay { display: none; }
+      #zoom-bar { width: 72px; }
+      .hud-hide-sm { display: none; }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <input id="file-input" type="file" accept="image/*" class="hidden" />
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay">
+    <div style="text-align:center;">
+      <div class="mono" style="font-size:12px; letter-spacing:0.16em; color:#ffd166; margin-bottom:8px;">SHAPING 52 LANGUAGES</div>
+      <div style="font-size:13px; color:rgba(255,235,240,0.65);">Preparing 4096&times;4096 font atlas &amp; WebGL shaders&hellip;</div>
+    </div>
+  </div>
+
+  <!-- Local file:// Fallback -->
+  <div id="fallback-modal" class="hidden">
+    <div class="glass modal-card">
+      <h2>Select Portrait Image</h2>
+      <p>
+        Could not read <code class="mono" style="color:#ffd166;">portait.jpeg</code> directly (usually because the file is opened over <code class="mono">file://</code>).
+        Choose your portrait below, drag &amp; drop an image anywhere, or host on GitHub Pages / HTTP.
+      </p>
+      <button id="btn-fallback-pick" class="primary-btn">Choose portait.jpeg</button>
+    </div>
+  </div>
+
+  <!-- Top Minimal HUD -->
+  <header id="hud">
+    <div class="glass hud-chip mono">
+      <span class="hud-stat">zoom<strong id="hud-zoom">42.0x</strong></span>
+      <span class="hud-stat">words<strong id="hud-words">—</strong></span>
+      <span class="hud-stat hud-hide-sm">langs<strong id="hud-langs">52</strong></span>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:8px; pointer-events:auto;">
+      <button id="btn-tour" class="glass hud-btn active" title="Toggle choreographed zoom & cursor tour">Auto Tour</button>
+      <button id="btn-code" class="glass hud-btn active hud-hide-sm" title="Toggle shader code overlay">Code</button>
+      <button id="btn-photo" class="glass hud-btn" title="Load a custom portrait image">Photo</button>
+      <button id="btn-hide" class="glass hud-btn" title="Hide HUD (H)">Hide</button>
+    </div>
+  </header>
+
+  <!-- Show UI Pill when Hidden -->
+  <button id="btn-show" class="glass hud-btn hidden" style="position:fixed; top:16px; right:16px; z-index:40;">Show HUD</button>
+
+  <!-- Hover Language Tooltip -->
+  <div id="tooltip" class="glass">
+    <span class="lang" id="tt-lang">ENGLISH</span>
+    <span id="tt-text">I love you</span>
+  </div>
+
+  <!-- Subtle Typing Shader Code Overlay -->
+  <pre id="code-overlay" class="glass mono" style="margin:0;"><span id="code-text"></span><span id="code-caret"></span></pre>
+
+  <!-- Compact Bottom-Right Interactive Bar -->
+  <div id="mini-controls" class="glass">
+    <button id="btn-play" class="hud-btn" style="padding:5px 10px;">Pause</button>
+    <input id="zoom-bar" type="range" min="0" max="1" step="0.002" value="0" title="Exponential Zoom (0 = 45x, 1 = Full Portrait)" />
+    <button id="btn-reset" class="hud-btn" style="padding:5px 10px;" title="Reset View (R)">Reset</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+    // =========================================================================
+    // 1. 52 MULTILINGUAL "I LOVE YOU" PHRASES (Index 0 = Anchor "I love you")
+    // =========================================================================
+    const PHRASES = [
+      { lang: 'ENGLISH',    text: 'I love you' },
+      { lang: 'HINDI',      text: 'मैं तुमसे प्यार करता हूँ' },
+      { lang: 'BENGALI',    text: 'আমি তোমায় ভালোবাসি' },
+      { lang: 'TELUGU',     text: 'నేను నిన్ను ప్రేమిస్తున్నాను' },
+      { lang: 'TAMIL',      text: 'நான் உன்னை காதலிக்கிறேன்' },
+      { lang: 'GUJARATI',   text: 'હું તને પ્રેમ કરું છું' },
+      { lang: 'KANNADA',    text: 'ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ' },
+      { lang: 'MALAYALAM',  text: 'ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു' },
+      { lang: 'PUNJABI',    text: 'ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ' },
+      { lang: 'MARATHI',    text: 'मी तुझ्यावर प्रेम करतो' },
+      { lang: 'URDU',       text: 'میں تم سے پیار کرتا ہوں' },
+      { lang: 'FRENCH',     text: "Je t'aime" },
+      { lang: 'SPANISH',    text: 'Te amo' },
+      { lang: 'ITALIAN',    text: 'Ti amo' },
+      { lang: 'GERMAN',     text: 'Ich liebe dich' },
+      { lang: 'PORTUGUESE', text: 'Eu te amo' },
+      { lang: 'RUSSIAN',    text: 'Я тебя люблю' },
+      { lang: 'JAPANESE',   text: '愛してる' },
+      { lang: 'KOREAN',     text: '사랑해' },
+      { lang: 'CHINESE',    text: '我爱你' },
+      { lang: 'ARABIC',     text: 'أحبك' },
+      { lang: 'HEBREW',     text: 'אני אוהב אותך' },
+      { lang: 'GREEK',      text: "Σ' αγαπώ" },
+      { lang: 'TURKISH',    text: 'Seni seviyorum' },
+      { lang: 'POLISH',     text: 'Kocham cię' },
+      { lang: 'DUTCH',      text: 'Ik hou van jou' },
+      { lang: 'SWEDISH',    text: 'Jag älskar dig' },
+      { lang: 'NORWEGIAN',  text: 'Jeg elsker deg' },
+      { lang: 'DANISH',     text: 'Jeg elsker dig' },
+      { lang: 'FINNISH',    text: 'Minä rakastan sinua' },
+      { lang: 'CZECH',      text: 'Miluji tě' },
+      { lang: 'SLOVAK',     text: 'Ľúbim ťa' },
+      { lang: 'HUNGARIAN',  text: 'Szeretlek' },
+      { lang: 'ROMANIAN',   text: 'Te iubesc' },
+      { lang: 'UKRAINIAN',  text: 'Я тебе кохаю' },
+      { lang: 'BULGARIAN',  text: 'Обичам те' },
+      { lang: 'SERBIAN',    text: 'Volim te' },
+      { lang: 'CROATIAN',   text: 'Volim te' },
+      { lang: 'SLOVENIAN',  text: 'Ljubim te' },
+      { lang: 'CATALAN',    text: "T'estimo" },
+      { lang: 'VIETNAMESE', text: 'Anh yêu em' },
+      { lang: 'THAI',       text: 'ฉันรักคุณ' },
+      { lang: 'INDONESIAN', text: 'Aku cinta kamu' },
+      { lang: 'MALAY',      text: 'Saya cinta padamu' },
+      { lang: 'FILIPINO',   text: 'Mahal kita' },
+      { lang: 'SWAHILI',    text: 'Nakupenda' },
+      { lang: 'ZULU',       text: 'Ngiyakuthanda' },
+      { lang: 'IRISH',      text: 'Tá grá agam duit' },
+      { lang: 'WELSH',      text: "Rwy'n dy garu di" },
+      { lang: 'ICELANDIC',  text: 'Ég elska þig' },
+      { lang: 'LATIN',      text: 'Te amo' },
+      { lang: 'HAWAIIAN',   text: 'Aloha au iā ʻoe' }
+    ];
+
+    const PALETTE = [
+      new THREE.Color('#ffd166'),
+      new THREE.Color('#ff758f'),
+      new THREE.Color('#c77dff'),
+      new THREE.Color('#fff1d0'),
+      new THREE.Color('#ff9ebb'),
+      new THREE.Color('#8ecae6')
+    ];
+
+    // =========================================================================
+    // 2. CUSTOM GLSL SHADERS (Portrait Mapping, Colour Reveal & Radial Blur)
+    // =========================================================================
+    const vertexShader = /* glsl */ `
+      attribute vec4 aAtlasRect;
+      attribute vec3 aWordTint;
+
+      uniform vec2 uPlaneSize;
+      uniform vec2 uMouse;
+      uniform float uSpotRadius;
+      uniform float uTime;
+
+      varying vec2 vAtlasUv;
+      varying vec2 vPhotoUv;
+      varying vec3 vWordTint;
+      varying float vSpot;
+
+      void main() {
+        vec4 worldPos = modelMatrix * instanceMatrix * vec4(position, 1.0);
+
+        float dist = length(worldPos.xy - uMouse);
+        float spot = smoothstep(uSpotRadius, 0.0, dist);
+        vSpot = spot;
+
+        // Subtle 3D Z-elevation & wave under cursor spotlight
+        float wave = sin(uTime * 3.0 + worldPos.x * 3.5 + worldPos.y * 3.5) * 0.05;
+        worldPos.z += spot * (0.30 + wave);
+
+        // Map world XY to portrait photo UVs (0..1)
+        vPhotoUv = (worldPos.xy / uPlaneSize) + 0.5;
+
+        // Map quad UV to this exact phrase rectangle in the 4096x4096 atlas
+        vAtlasUv = aAtlasRect.xy + uv * aAtlasRect.zw;
+        vWordTint = aWordTint;
+
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `;
+
+    const fragmentShader = /* glsl */ `
+      uniform sampler2D uAtlasTex;
+      uniform sampler2D uPhotoTex;
+      uniform float uZoomReveal; // 1.0 when zoomed into "I love you", 0.0 at full portrait
+
+      varying vec2 vAtlasUv;
+      varying vec2 vPhotoUv;
+      varying vec3 vWordTint;
+      varying float vSpot;
+
+      void main() {
+        // Boost thin glyph alpha so text stays crisp & bright both zoomed out and at 45x zoom
+        float rawAlpha = texture2D(uAtlasTex, vAtlasUv).a;
+        if (rawAlpha < 0.02) discard;
+        float textAlpha = pow(rawAlpha, 0.52);
+
+        vec2 pUv = clamp(vPhotoUv, 0.0, 1.0);
+        vec3 photoRgb = texture2D(uPhotoTex, pUv).rgb;
+        float luma = dot(photoRgb, vec3(0.299, 0.587, 0.114));
+
+        // High-contrast B&W portrait globally with lifted midtones so face reads clearly
+        float bw = smoothstep(0.03, 0.84, pow(max(luma, 0.0), 0.78));
+        vec3 portraitBw = vec3(bw * 1.15);
+
+        // Cursor spotlight reveals vivid original RGB colour + glow boost (triggers bloom)
+        vec3 vividPhoto = pow(max(photoRgb, vec3(0.0)), vec3(0.82)) * 1.48;
+        vec3 spotColor = vividPhoto + vec3(0.16, 0.06, 0.10) * vSpot;
+        vec3 finalColor = mix(portraitBw, spotColor, vSpot);
+
+        // Blend into vibrant pastel/gold words when zoomed all the way in
+        finalColor = mix(finalColor, vWordTint * 1.25, uZoomReveal);
+
+        // Keep dark regions subtly visible under spotlight or at deep zoom
+        float visibility = mix(max(bw, max(vSpot * 0.96, 0.08)), 1.0, uZoomReveal);
+
+        gl_FragColor = vec4(finalColor, clamp(textAlpha * visibility, 0.0, 1.0));
+      }
+    `;
+
+    const RadialBlurShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uBlurStrength: { value: 0.0 }
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        uniform float uBlurStrength;
+        varying vec2 vUv;
+        void main() {
+          if (uBlurStrength < 0.0005) {
+            gl_FragColor = texture2D(tDiffuse, vUv);
+            return;
+          }
+          vec2 dir = (vUv - 0.5) * uBlurStrength;
+          vec4 acc = vec4(0.0);
+          const int SAMPLES = 6;
+          for (int i = 0; i < SAMPLES; i++) {
+            float t = float(i) / float(SAMPLES - 1);
+            acc += texture2D(tDiffuse, vUv - dir * t);
+          }
+          gl_FragColor = acc / float(SAMPLES);
+        }
+      `
+    };
+
+    // =========================================================================
+    // 3. BUILD 4096x4096 MULTI-LANGUAGE PHRASE ATLAS
+    // =========================================================================
+    function createPhraseAtlas(phrases) {
+      const atlasSize = 4096;
+      const cols = 4;
+      const rows = Math.ceil(phrases.length / cols);
+      const cellW = atlasSize / cols;
+      const cellH = atlasSize / rows;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = atlasSize;
+      canvas.height = atlasSize;
+      const ctx = canvas.getContext('2d');
+
+      ctx.clearRect(0, 0, atlasSize, atlasSize);
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+
+      const padX = 24;
+      const maxTextW = cellW - padX * 2;
+      const fontSize = Math.floor(cellH * 0.50);
+      ctx.font = `600 ${fontSize}px "Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Gujarati", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Arabic", "Noto Sans Hebrew", "Noto Sans JP", "Noto Sans KR", "Noto Sans SC", "Noto Sans Thai", sans-serif`;
+
+      const metadata = phrases.map((item, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = col * cellW + padX;
+        const y = row * cellH + cellH * 0.5;
+
+        const rawW = ctx.measureText(item.text).width;
+        const measuredW = Math.min(rawW, maxTextW);
+        ctx.fillText(item.text, x, y, maxTextW);
+
+        // WebGL flipY = true => v=0 is bottom of canvas
+        const uOffset = x / atlasSize;
+        const uScale = measuredW / atlasSize;
+        const vScale = cellH / atlasSize;
+        const vOffset = 1.0 - ((row + 1) * cellH) / atlasSize;
+
+        return {
+          ...item,
+          rect: [uOffset, vOffset, uScale, vScale],
+          aspect: Math.max(0.9, measuredW / cellH)
+        };
+      });
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.anisotropy = 8;
+      texture.needsUpdate = true;
+
+      return { texture, metadata };
+    }
+
+    // =========================================================================
+    // 4. SCENE, RENDERER, COMPOSER (BLOOM + RADIAL ZOOM BLUR)
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#000000');
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.02, 100);
+    const Z_MIN = 0.22; // ~45x zoom onto English "I love you"
+    let zMax = 13.8;    // Updated to fit portrait aspect on load/resize
+    camera.position.set(0, 0, Z_MIN);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.55, // strength
+      0.40, // radius
+      0.82  // threshold: only bright spotlight highlights & zoomed-in words shine
+    );
+    composer.addPass(bloomPass);
+
+    const blurPass = new ShaderPass(RadialBlurShader);
+    composer.addPass(blurPass);
+
+    // =========================================================================
+    // 5. BUILD ~7,000-WORD INSTANCEDMESH (Center-Anchored on "I love you")
+    // =========================================================================
+    let wordMesh = null;
+    let wordMaterial = null;
+    let atlasData = null;
+    let currentPhotoTex = null;
+    let planeW = 5.62;
+    let planeH = 10.0;
+    let rowH = 0.052;
+    let rowBuckets = new Map(); // O(1) hover lookup bucketed by row index
+    let totalWords = 0;
+
+    function computeFitZ() {
+      const vFov = (camera.fov * Math.PI) / 180;
+      const fitH = (planeH * 1.12) / (2 * Math.tan(vFov / 2));
+      const fitW = (planeW * 1.18) / (2 * Math.tan(vFov / 2) * camera.aspect);
+      zMax = Math.max(fitH, fitW, 8.5);
+    }
+
+    function buildWordPortrait(photoTex, imgAspect) {
+      planeH = 10.0;
+      planeW = planeH * imgAspect;
+      computeFitZ();
+
+      // Target ~7,000 crisp words regardless of aspect ratio
+      const avgAspect =
+        atlasData.metadata.reduce((acc, m) => acc + m.aspect, 0) / atlasData.metadata.length;
+      const gapRatio = 0.24;
+      const targetCount = 7000;
+      rowH = Math.sqrt((planeW * planeH) / (targetCount * (avgAspect + gapRatio)));
+      const gapX = rowH * gapRatio;
+
+      const placements = [];
+      rowBuckets = new Map();
+
+      const halfH = planeH / 2;
+      const halfW = planeW / 2;
+      const maxRowOffset = Math.floor((halfH - rowH * 0.5) / rowH);
+
+      // Build outward from exact row 0 (y = 0) so English "I love you" is dead-center!
+      for (let r = -maxRowOffset; r <= maxRowOffset; r++) {
+        const y = r * rowH;
+        const bucket = [];
+
+        if (r === 0) {
+          // Anchor English "I love you" EXACTLY at (0, 0)
+          const centerPhrase = atlasData.metadata[0];
+          const cw = rowH * centerPhrase.aspect;
+          const centerItem = { cx: 0, y: 0, w: cw, h: rowH, phrase: centerPhrase };
+          placements.push(centerItem);
+          bucket.push(centerItem);
+
+          // Pack outward to the right
+          let rx = cw / 2 + gapX;
+          while (rx < halfW) {
+            const p = atlasData.metadata[1 + Math.floor(Math.random() * (atlasData.metadata.length - 1))];
+            const w = rowH * p.aspect;
+            if (rx + w <= halfW) {
+              const item = { cx: rx + w / 2, y, w, h: rowH, phrase: p };
+              placements.push(item);
+              bucket.push(item);
+            }
+            rx += w + gapX;
+          }
+
+          // Pack outward to the left
+          let lx = -cw / 2 - gapX;
+          while (lx > -halfW) {
+            const p = atlasData.metadata[1 + Math.floor(Math.random() * (atlasData.metadata.length - 1))];
+            const w = rowH * p.aspect;
+            if (lx - w >= -halfW) {
+              const item = { cx: lx - w / 2, y, w, h: rowH, phrase: p };
+              placements.push(item);
+              bucket.push(item);
+            }
+            lx -= w + gapX;
+          }
+        } else {
+          // Stagger alternate rows subtly for an organic tapestry feel
+          const stagger = (Math.abs(r) % 2) * (rowH * 0.55);
+          let x = -halfW + stagger * 0.4;
+          while (x < halfW) {
+            const p = atlasData.metadata[Math.floor(Math.random() * atlasData.metadata.length)];
+            const w = rowH * p.aspect;
+            if (x + w <= halfW) {
+              const item = { cx: x + w / 2, y, w, h: rowH, phrase: p };
+              placements.push(item);
+              bucket.push(item);
+            }
+            x += w + gapX;
+          }
+        }
+
+        rowBuckets.set(r, bucket);
+      }
+
+      if (wordMesh) {
+        scene.remove(wordMesh);
+        wordMesh.geometry.dispose();
+        wordMesh.material.dispose();
+      }
+
+      totalWords = placements.length;
+      const geo = new THREE.PlaneGeometry(1, 1);
+      const atlasRects = new Float32Array(totalWords * 4);
+      const wordTints = new Float32Array(totalWords * 3);
+
+      wordMaterial = new THREE.ShaderMaterial({
+        vertexShader,
+        fragmentShader,
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+          uAtlasTex: { value: atlasData.texture },
+          uPhotoTex: { value: photoTex },
+          uPlaneSize: { value: new THREE.Vector2(planeW, planeH) },
+          uMouse: { value: new THREE.Vector2(999, 999) },
+          uSpotRadius: { value: Math.max(1.15, planeW * 0.22) },
+          uTime: { value: 0 },
+          uZoomReveal: { value: 1.0 }
+        }
+      });
+
+      wordMesh = new THREE.InstancedMesh(geo, wordMaterial, totalWords);
+      wordMesh.frustumCulled = false;
+      const dummy = new THREE.Object3D();
+
+      placements.forEach((p, i) => {
+        dummy.position.set(p.cx, p.y, 0);
+        dummy.scale.set(p.w, p.h, 1);
+        dummy.updateMatrix();
+        wordMesh.setMatrixAt(i, dummy.matrix);
+
+        atlasRects.set(p.phrase.rect, i * 4);
+
+        const isAnchor = p.cx === 0 && p.y === 0;
+        const tint = isAnchor
+          ? new THREE.Color('#ffe599')
+          : PALETTE[i % PALETTE.length];
+        wordTints.set([tint.r, tint.g, tint.b], i * 3);
+      });
+
+      geo.setAttribute('aAtlasRect', new THREE.InstancedBufferAttribute(atlasRects, 4));
+      geo.setAttribute('aWordTint', new THREE.InstancedBufferAttribute(wordTints, 3));
+      wordMesh.instanceMatrix.needsUpdate = true;
+      scene.add(wordMesh);
+
+      document.getElementById('hud-words').textContent = totalWords.toLocaleString();
+      document.getElementById('hud-langs').textContent = String(PHRASES.length);
+    }
+
+    // =========================================================================
+    // 6. CHOREOGRAPHED EXPONENTIAL ZOOM, CURSOR TOUR & INTERACTIVE CONTROLS
+    // =========================================================================
+    const state = {
+      autoTour: true,
+      playing: true,
+      tourTime: 0,
+      tourDuration: 18.0, // Seamless loop length (seconds)
+      zoomT: 0.0,         // 0 = 45x zoomed in on "I love you", 1 = full portrait
+      lastZoomT: 0.0,
+      camTargetX: 0,
+      camTargetY: 0,
+      spotX: 999,
+      spotY: 999,
+      targetSpotX: 999,
+      targetSpotY: 999,
+      uiHidden: false,
+      showCode: true
+    };
+
+    const heldKeys = new Set();
+    const zoomBar = document.getElementById('zoom-bar');
+    const hudZoom = document.getElementById('hud-zoom');
+    const tooltipEl = document.getElementById('tooltip');
+    const ttLang = document.getElementById('tt-lang');
+    const ttText = document.getElementById('tt-text');
+
+    function easeInOutExpo(t) {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      return t < 0.5
+        ? Math.pow(2, 20 * t - 10) / 2
+        : (2 - Math.pow(2, -20 * t + 10)) / 2;
+    }
+
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function applyZoomProgress(t) {
+      state.zoomT = THREE.MathUtils.clamp(t, 0, 1);
+      const z = Z_MIN * Math.pow(zMax / Z_MIN, state.zoomT);
+      camera.position.z = z;
+
+      if (wordMaterial) {
+        // Transition smoothly from vibrant coloured words to high-contrast B&W portrait
+        wordMaterial.uniforms.uZoomReveal.value = THREE.MathUtils.clamp(1.0 - state.zoomT * 2.2, 0.0, 1.0);
+      }
+
+      const zoomFactor = zMax / z;
+      hudZoom.textContent = `${zoomFactor >= 10 ? zoomFactor.toFixed(1) : zoomFactor.toFixed(2)}x`;
+      zoomBar.value = state.zoomT.toFixed(3);
+    }
+
+    // Keypoints in normalized portrait coordinates (-0.5..0.5) visited by Auto Tour spotlight
+    const TOUR_STOPS = [
+      { nx: -0.10, ny:  0.14, zoom: 0.66 }, // Left eye
+      { nx:  0.12, ny:  0.16, zoom: 0.66 }, // Right eye
+      { nx:  0.00, ny:  0.02, zoom: 0.64 }, // Smile & lips
+      { nx:  0.30, ny: -0.02, zoom: 0.70 }, // Jhumka earring
+      { nx: -0.36, ny: -0.26, zoom: 0.72 }, // Gold bangles
+      { nx: -0.34, ny:  0.28, zoom: 0.78 }, // Fairy lights
+      { nx:  0.00, ny:  0.00, zoom: 1.00 }  // Full portrait pull-back
+    ];
+
+    function updateAutoTour(u) {
+      // 0.00 - 0.12: Hold on golden English "I love you" at ~45x
+      // 0.12 - 0.32: Exponential zoom out to full B&W portrait
+      // 0.32 - 0.80: Choreographed RGB colour spotlight tour across facial keypoints
+      // 0.80 - 0.96: Exponential zoom back into exact (0, 0) "I love you"
+      // 0.96 - 1.00: Hold briefly for seamless loop
+      if (u < 0.12) {
+        applyZoomProgress(0.0);
+        state.camTargetX = 0;
+        state.camTargetY = 0;
+        state.targetSpotX = 999;
+        state.targetSpotY = 999;
+      } else if (u < 0.32) {
+        const k = easeInOutExpo((u - 0.12) / 0.20);
+        applyZoomProgress(k);
+        state.camTargetX = 0;
+        state.camTargetY = 0;
+        state.targetSpotX = 999;
+        state.targetSpotY = 999;
+      } else if (u < 0.80) {
+        const seg = ((u - 0.32) / 0.48) * (TOUR_STOPS.length - 1);
+        const idx = Math.min(TOUR_STOPS.length - 2, Math.floor(seg));
+        const f = easeInOutCubic(seg - idx);
+        const a = TOUR_STOPS[idx];
+        const b = TOUR_STOPS[idx + 1];
+        const sx = THREE.MathUtils.lerp(a.nx, b.nx, f) * planeW;
+        const sy = THREE.MathUtils.lerp(a.ny, b.ny, f) * planeH;
+        const zt = THREE.MathUtils.lerp(a.zoom, b.zoom, f);
+
+        applyZoomProgress(zt);
+        state.targetSpotX = sx;
+        state.targetSpotY = sy;
+        state.camTargetX = sx * 0.42;
+        state.camTargetY = sy * 0.42;
+      } else if (u < 0.96) {
+        const k = easeInOutExpo((u - 0.80) / 0.16);
+        applyZoomProgress(1.0 - k);
+        state.camTargetX = THREE.MathUtils.lerp(state.camTargetX, 0, 0.12);
+        state.camTargetY = THREE.MathUtils.lerp(state.camTargetY, 0, 0.12);
+        state.targetSpotX = 999;
+        state.targetSpotY = 999;
+      } else {
+        applyZoomProgress(0.0);
+        state.camTargetX = 0;
+        state.camTargetY = 0;
+        state.targetSpotX = 999;
+        state.targetSpotY = 999;
+      }
+    }
+
+    // Raycast cursor to z = 0 plane + O(1) row-bucket hover lookup
+    const raycaster = new THREE.Raycaster();
+    const hitPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    const hitPoint = new THREE.Vector3();
+    const ndc = new THREE.Vector2();
+
+    let isDragging = false;
+    let lastDragX = 0;
+    let lastDragY = 0;
+
+    function switchToInteractive() {
+      if (state.autoTour) {
+        state.autoTour = false;
+        document.getElementById('btn-tour').classList.remove('active');
+      }
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      switchToInteractive();
+      isDragging = true;
+      lastDragX = e.clientX;
+      lastDragY = e.clientY;
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDragging = false;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (isDragging) {
+        const dx = e.clientX - lastDragX;
+        const dy = e.clientY - lastDragY;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+
+        const worldHAtZ = 2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.z;
+        const unitsPerPx = worldHAtZ / window.innerHeight;
+        state.camTargetX -= dx * unitsPerPx;
+        state.camTargetY += dy * unitsPerPx;
+      }
+
+      if (!wordMaterial) return;
+      ndc.set(
+        (e.clientX / window.innerWidth) * 2 - 1,
+        -(e.clientY / window.innerHeight) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, camera);
+      if (raycaster.ray.intersectPlane(hitPlane, hitPoint)) {
+        state.targetSpotX = hitPoint.x;
+        state.targetSpotY = hitPoint.y;
+
+        // O(1) bucketed row lookup for hovered phrase tooltip
+        const rIdx = Math.round(hitPoint.y / rowH);
+        const bucket = rowBuckets.get(rIdx);
+        const hovered = bucket
+          ? bucket.find(
+              (p) =>
+                Math.abs(hitPoint.x - p.cx) <= p.w * 0.5 &&
+                Math.abs(hitPoint.y - p.y) <= p.h * 0.5
+            )
+          : null;
+
+        if (hovered && !isDragging) {
+          ttLang.textContent = hovered.phrase.lang;
+          ttText.textContent = hovered.phrase.text;
+          tooltipEl.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`;
+          tooltipEl.style.opacity = '1';
+        } else {
+          tooltipEl.style.opacity = '0';
+        }
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerleave', () => {
+      tooltipEl.style.opacity = '0';
+      if (!state.autoTour) {
+        state.targetSpotX = 999;
+        state.targetSpotY = 999;
+      }
+    });
+
+    renderer.domElement.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        switchToInteractive();
+        const delta = e.deltaY > 0 ? 0.045 : -0.045;
+        applyZoomProgress(state.zoomT + delta);
+      },
+      { passive: false }
+    );
+
+    // HUD & Buttons
+    const btnTour = document.getElementById('btn-tour');
+    const btnPlay = document.getElementById('btn-play');
+    const btnCode = document.getElementById('btn-code');
+    const btnHide = document.getElementById('btn-hide');
+    const btnShow = document.getElementById('btn-show');
+    const hud = document.getElementById('hud');
+    const codeOverlay = document.getElementById('code-overlay');
+    const miniControls = document.getElementById('mini-controls');
+    const fileInput = document.getElementById('file-input');
+
+    btnTour.addEventListener('click', () => {
+      state.autoTour = !state.autoTour;
+      btnTour.classList.toggle('active', state.autoTour);
+      if (state.autoTour) {
+        state.playing = true;
+        btnPlay.textContent = 'Pause';
+      }
+    });
+
+    btnPlay.addEventListener('click', () => {
+      state.playing = !state.playing;
+      btnPlay.textContent = state.playing ? 'Pause' : 'Play';
+    });
+
+    zoomBar.addEventListener('input', (e) => {
+      switchToInteractive();
+      applyZoomProgress(parseFloat(e.target.value));
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      state.camTargetX = 0;
+      state.camTargetY = 0;
+      applyZoomProgress(1.0);
+    });
+
+    btnCode.addEventListener('click', () => {
+      state.showCode = !state.showCode;
+      btnCode.classList.toggle('active', state.showCode);
+      codeOverlay.style.opacity = state.showCode && !state.uiHidden ? '1' : '0';
+    });
+
+    btnHide.addEventListener('click', () => {
+      state.uiHidden = true;
+      hud.style.opacity = '0';
+      hud.style.pointerEvents = 'none';
+      codeOverlay.style.opacity = '0';
+      miniControls.style.opacity = '0';
+      miniControls.style.pointerEvents = 'none';
+      btnShow.classList.remove('hidden');
+    });
+
+    btnShow.addEventListener('click', () => {
+      state.uiHidden = false;
+      hud.style.opacity = '1';
+      hud.style.pointerEvents = 'auto';
+      codeOverlay.style.opacity = state.showCode ? '1' : '0';
+      miniControls.style.opacity = '1';
+      miniControls.style.pointerEvents = 'auto';
+      btnShow.classList.add('hidden');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        state.playing = !state.playing;
+        btnPlay.textContent = state.playing ? 'Pause' : 'Play';
+      } else if (e.code === 'KeyR') {
+        state.camTargetX = 0;
+        state.camTargetY = 0;
+        applyZoomProgress(1.0);
+      } else if (e.code === 'KeyH') {
+        if (state.uiHidden) btnShow.click();
+        else btnHide.click();
+      } else if (e.key === '+' || e.key === '=') {
+        switchToInteractive();
+        applyZoomProgress(state.zoomT - 0.05);
+      } else if (e.key === '-' || e.key === '_') {
+        switchToInteractive();
+        applyZoomProgress(state.zoomT + 0.05);
+      }
+      heldKeys.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => heldKeys.delete(e.code));
+
+    // Photo Loader & Drag-Drop (Seamless file:// fallback!)
+    document.getElementById('btn-photo').addEventListener('click', () => fileInput.click());
+    document.getElementById('btn-fallback-pick').addEventListener('click', () => fileInput.click());
+
+    function handleImageFile(file) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const tex = new THREE.Texture(img);
+          // Keep raw sRGB values for direct ShaderMaterial sampling (no double-darkening without OutputPass)
+          tex.colorSpace = THREE.NoColorSpace;
+          tex.needsUpdate = true;
+          if (currentPhotoTex) currentPhotoTex.dispose();
+          currentPhotoTex = tex;
+          document.getElementById('fallback-modal').classList.add('hidden');
+          buildWordPortrait(tex, img.naturalWidth / img.naturalHeight);
+          state.tourTime = 0;
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) handleImageFile(e.target.files[0]);
+      fileInput.value = '';
+    });
+
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f && f.type.startsWith('image/')) handleImageFile(f);
+    });
+
+    // Subtle Typing Shader Code Overlay
+    const CODE_SNIPPET = `// fragment.glsl — colour reveal & zoom blend
+float luma = dot(photoRgb, vec3(0.299, 0.587, 0.114));
+float bw = smoothstep(0.05, 0.88, luma);
+vec3 spot = photoRgb * 1.55 + vec3(0.18, 0.08, 0.12) * vSpot;
+vec3 col = mix(vec3(bw), spot, vSpot);
+col = mix(col, vWordTint * 1.25, uZoomReveal);
+camera.position.z = zMin * pow(zMax / zMin, t);`;
+    const codeTextEl = document.getElementById('code-text');
+    let typedIdx = 0;
+    let codePaused = false;
+    setInterval(() => {
+      if (codePaused) return;
+      if (typedIdx <= CODE_SNIPPET.length) {
+        codeTextEl.textContent = CODE_SNIPPET.slice(0, typedIdx);
+        typedIdx++;
+      } else {
+        codePaused = true;
+        setTimeout(() => {
+          typedIdx = 0;
+          codePaused = false;
+        }, 2200);
+      }
+    }, 38);
+
+    // =========================================================================
+    // 7. INIT: WAIT FOR GOOGLE FONTS -> BUILD ATLAS -> LOAD portait.jpeg
+    // =========================================================================
+    async function init() {
+      try {
+        await document.fonts.ready;
+      } catch (_) {
+        // Proceed with system fonts if offline
+      }
+
+      atlasData = createPhraseAtlas(PHRASES);
+
+      const loader = new THREE.TextureLoader();
+      loader.setCrossOrigin('anonymous');
+      loader.load(
+        './portait.jpeg',
+        (photoTex) => {
+          // Keep raw sRGB values for direct ShaderMaterial sampling (no double-darkening without OutputPass)
+          photoTex.colorSpace = THREE.NoColorSpace;
+          currentPhotoTex = photoTex;
+          const img = photoTex.image;
+          buildWordPortrait(photoTex, img.width / img.height);
+          const ov = document.getElementById('loading-overlay');
+          ov.style.opacity = '0';
+          setTimeout(() => ov.classList.add('hidden'), 360);
+          animate();
+        },
+        undefined,
+        () => {
+          // On file:// or missing image, show clean picker fallback
+          document.getElementById('loading-overlay').classList.add('hidden');
+          document.getElementById('fallback-modal').classList.remove('hidden');
+          animate();
+        }
+      );
+    }
+
+    // Resize
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+      computeFitZ();
+      applyZoomProgress(state.zoomT);
+    });
+
+    // Main Render Loop
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+
+      // Keyboard pan (Arrow keys / WASD)
+      let kx = 0, ky = 0;
+      if (heldKeys.has('ArrowLeft') || heldKeys.has('KeyA')) kx -= 1;
+      if (heldKeys.has('ArrowRight') || heldKeys.has('KeyD')) kx += 1;
+      if (heldKeys.has('ArrowUp') || heldKeys.has('KeyW')) ky += 1;
+      if (heldKeys.has('ArrowDown') || heldKeys.has('KeyS')) ky -= 1;
+      if (kx !== 0 || ky !== 0) {
+        switchToInteractive();
+        const panSpeed = camera.position.z * 0.85 * dt;
+        state.camTargetX += kx * panSpeed;
+        state.camTargetY += ky * panSpeed;
+      }
+
+      if (state.autoTour && state.playing && wordMaterial) {
+        state.tourTime = (state.tourTime + dt) % state.tourDuration;
+        updateAutoTour(state.tourTime / state.tourDuration);
+      }
+
+      // Smooth camera XY damping
+      const damp = Math.min(1, dt * 7.5);
+      camera.position.x += (state.camTargetX - camera.position.x) * damp;
+      camera.position.y += (state.camTargetY - camera.position.y) * damp;
+
+      // Smooth spotlight damping
+      if (state.targetSpotX > 500) {
+        state.spotX = 999;
+        state.spotY = 999;
+      } else {
+        if (state.spotX > 500) {
+          state.spotX = state.targetSpotX;
+          state.spotY = state.targetSpotY;
+        }
+        state.spotX += (state.targetSpotX - state.spotX) * Math.min(1, dt * 12.0);
+        state.spotY += (state.targetSpotY - state.spotY) * Math.min(1, dt * 12.0);
+      }
+
+      // Compute subtle radial zoom blur proportional to zoom speed
+      const zoomVel = Math.abs(state.zoomT - state.lastZoomT) / Math.max(dt, 1e-3);
+      state.lastZoomT = state.zoomT;
+      const targetBlur = Math.min(0.032, zoomVel * 0.018);
+      blurPass.uniforms.uBlurStrength.value += (targetBlur - blurPass.uniforms.uBlurStrength.value) * 0.25;
+
+      if (wordMaterial) {
+        wordMaterial.uniforms.uTime.value = elapsed;
+        wordMaterial.uniforms.uMouse.value.set(state.spotX, state.spotY);
+      }
+
+      composer.render();
+    }
+
+    init();
+  </script>
+</body>
+</html>

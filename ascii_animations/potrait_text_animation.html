@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Portrait of Words</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 75% 60% at 50% 45%, #2a070c 0%, #110306 52%, #050102 100%);
+      font-family: 'Inter', sans-serif;
+      color: #ffece6;
+    }
+
+    #main-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 1;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #main-canvas.dragging {
+      cursor: grabbing;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.14);
+      height: 5px;
+      border-radius: 999px;
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ff7b6b;
+      box-shadow: 0 0 12px rgba(255, 110, 90, 0.9);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    .glass-panel {
+      background: rgba(20, 4, 7, 0.66);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 155, 130, 0.18);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.62);
+    }
+
+    .title-serif {
+      font-family: 'Playfair Display', Georgia, serif;
+    }
+
+    .nav-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 190, 175, 0.16);
+      color: #ffece6;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .nav-btn:hover {
+      background: rgba(255, 115, 95, 0.28);
+    }
+
+    .nav-btn:active {
+      transform: scale(0.92);
+    }
+
+    @keyframes pulse-rec {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    .rec-dot {
+      animation: pulse-rec 1.1s infinite ease-in-out;
+    }
+
+    #drop-overlay {
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    #drop-overlay.active {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="main-canvas"></canvas>
+
+  <!-- Hidden file input for manual / file:// fallback -->
+  <input id="file-input" type="file" accept="image/*" class="hidden" />
+
+  <!-- Drag & Drop Overlay -->
+  <div id="drop-overlay" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+    <div class="glass-panel rounded-3xl px-8 py-6 text-center border-2 border-dashed border-rose-400/60">
+      <p class="title-serif text-xl text-rose-100 mb-1">Drop Portrait Image</p>
+      <p class="text-xs text-rose-200/75">Every pixel becomes glowing "I love you" words</p>
+    </div>
+  </div>
+
+  <!-- Fallback Prompt if file:// blocks pixel reading -->
+  <div id="fallback-banner" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+    <div class="glass-panel rounded-3xl max-w-md w-full p-6 text-center">
+      <h2 class="title-serif text-xl text-rose-50 mb-2">Select Portrait Image</h2>
+      <p class="text-xs text-rose-200/80 leading-relaxed mb-4">
+        Your browser blocked reading pixels from <code class="px-1.5 py-0.5 rounded bg-white/10 text-rose-200">portait.jpeg</code> over <code class="px-1.5 py-0.5 rounded bg-white/10 text-rose-200">file://</code>.
+        Pick the image below (or drag &amp; drop it anywhere), or host on GitHub Pages / HTTP.
+      </p>
+      <button id="btn-fallback-load" class="w-full bg-gradient-to-r from-rose-500/85 to-orange-500/85 hover:from-rose-500 hover:to-orange-500 border border-rose-300/40 text-white text-sm font-medium py-2.5 px-4 rounded-xl transition cursor-pointer">
+        Choose portait.jpeg
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full glass-panel text-xs sm:text-sm text-rose-100 pointer-events-none opacity-0 transition-opacity duration-300">
+    Message
+  </div>
+
+  <!-- Top-Left Title Badge -->
+  <div id="header-badge" class="fixed top-4 left-4 z-20 pointer-events-none transition-opacity duration-300">
+    <div class="glass-panel rounded-2xl px-4 py-2.5 inline-flex items-center gap-3">
+      <div id="status-dot" class="w-2.5 h-2.5 rounded-full bg-rose-400 shadow-[0_0_12px_#fb7185]"></div>
+      <div>
+        <h1 class="title-serif text-sm sm:text-base tracking-wide text-rose-50 leading-tight">Portrait of Words</h1>
+        <p id="status-label" class="text-[10px] sm:text-[11px] text-rose-200/75 tracking-wider uppercase">Loading portait.jpeg…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Right Quick Actions -->
+  <div class="fixed top-4 right-4 z-30 flex items-center gap-2">
+    <button id="btn-show-ui" class="hidden glass-panel hover:bg-rose-950/60 text-rose-100 text-xs px-3.5 py-2 rounded-full transition cursor-pointer">
+      Show UI
+    </button>
+    <div id="top-actions" class="flex items-center gap-2 transition-opacity duration-300">
+      <button id="btn-hide-ui" class="glass-panel hover:bg-rose-950/60 text-rose-100/90 text-xs px-3 py-2 rounded-full transition cursor-pointer">
+        Hide UI
+      </button>
+      <button id="btn-toggle-panel" title="Toggle Controls" class="glass-panel hover:bg-rose-950/60 text-rose-100 p-2 rounded-full transition cursor-pointer flex items-center justify-center">
+        <svg id="icon-chevron" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 transition-transform duration-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Bottom-Left D-Pad & Zoom Controls -->
+  <div id="nav-pad" class="fixed bottom-4 left-4 z-20 glass-panel rounded-2xl p-2.5 transition-opacity duration-300 hidden sm:flex items-center gap-3">
+    <div class="grid grid-cols-3 gap-1">
+      <div></div>
+      <button class="nav-btn" data-pan="up" title="Move Up (↑ / W)">&#8593;</button>
+      <div></div>
+      <button class="nav-btn" data-pan="left" title="Move Left (← / A)">&#8592;</button>
+      <button class="nav-btn text-xs text-rose-300" data-pan="reset" title="Reset View (R)">&#8982;</button>
+      <button class="nav-btn" data-pan="right" title="Move Right (→ / D)">&#8594;</button>
+      <div></div>
+      <button class="nav-btn" data-pan="down" title="Move Down (↓ / S)">&#8595;</button>
+      <div></div>
+    </div>
+    <div class="flex flex-col gap-1.5 border-l border-white/10 pl-2.5">
+      <button class="nav-btn font-semibold" data-zoom="in" title="Zoom In (+ / Wheel)">+</button>
+      <button class="nav-btn font-semibold" data-zoom="out" title="Zoom Out (- / Wheel)">&minus;</button>
+    </div>
+  </div>
+
+  <!-- Collapsible Glassmorphic Control Panel -->
+  <aside id="control-panel" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-80 z-20 glass-panel rounded-2xl p-4 transition-all duration-300 max-h-[82vh] overflow-y-auto">
+    <!-- Assembly Timeline -->
+    <div class="mb-3.5">
+      <div class="flex items-center justify-between text-xs text-rose-100/85 mb-1.5">
+        <span class="font-medium tracking-wide">Word Assembly</span>
+        <span id="progress-label" class="font-mono text-rose-300">0%</span>
+      </div>
+      <input id="progress-slider" type="range" min="0" max="100" step="0.1" value="0" class="w-full cursor-pointer mb-2.5" />
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="btn-play-pause" class="bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/30 text-rose-50 text-xs font-medium py-2 px-2 rounded-xl transition cursor-pointer">
+          <span id="play-pause-label">Pause</span>
+        </button>
+        <button id="btn-replay" class="bg-white/10 hover:bg-white/15 border border-white/10 text-rose-100 text-xs font-medium py-2 px-2 rounded-xl transition cursor-pointer">
+          Replay
+        </button>
+        <button id="btn-reset-view" class="bg-white/10 hover:bg-white/20 border border-white/10 text-rose-100 text-xs font-medium py-2 px-2 rounded-xl transition cursor-pointer">
+          Reset
+        </button>
+      </div>
+    </div>
+
+    <div class="h-px bg-white/10 my-3"></div>
+
+    <!-- Zoom Indicator & Glow -->
+    <div class="grid grid-cols-2 gap-3 mb-3.5">
+      <div>
+        <div class="flex items-center justify-between text-[11px] text-rose-200/75 mb-1">
+          <span>Zoom</span>
+          <span id="zoom-val" class="font-mono text-rose-300">1.0×</span>
+        </div>
+        <input id="zoom-slider" type="range" min="0.6" max="14" step="0.05" value="1" class="w-full cursor-pointer" />
+      </div>
+      <div>
+        <div class="flex items-center justify-between text-[11px] text-rose-200/75 mb-1">
+          <span>Soft Glow</span>
+          <span id="glow-val" class="font-mono text-rose-300">0.45</span>
+        </div>
+        <input id="glow-slider" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full cursor-pointer" />
+      </div>
+    </div>
+
+    <div class="h-px bg-white/10 my-3"></div>
+
+    <!-- Custom Phrases -->
+    <div class="mb-3.5">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-xs font-medium text-rose-100/80 tracking-wide">Custom Phrases</span>
+        <label class="inline-flex items-center gap-1.5 text-[11px] text-rose-200/75 cursor-pointer">
+          <input id="chk-exclusive" type="checkbox" class="accent-rose-400 rounded cursor-pointer" />
+          Exclusive
+        </label>
+      </div>
+      <div class="flex gap-1.5">
+        <input id="custom-text-input" type="text" placeholder="e.g. I love you, Forever" class="flex-1 min-w-0 bg-black/40 border border-white/15 focus:border-rose-400/60 rounded-xl px-2.5 py-1.5 text-xs text-rose-50 placeholder-rose-200/35 outline-none select-text" style="user-select: text;" />
+        <button id="btn-apply-text" class="bg-rose-500/30 hover:bg-rose-500/50 border border-rose-400/35 text-rose-50 text-xs font-medium px-3 py-1.5 rounded-xl transition cursor-pointer shrink-0">
+          Apply
+        </button>
+      </div>
+    </div>
+
+    <div class="h-px bg-white/10 my-3"></div>
+
+    <!-- Photo Loader & Video Recording -->
+    <div class="flex items-center gap-2">
+      <button id="btn-load-photo" class="bg-white/10 hover:bg-white/15 border border-white/15 text-rose-100 text-xs font-medium py-2 px-3 rounded-xl transition cursor-pointer shrink-0">
+        Photo
+      </button>
+      <button id="btn-record" class="flex-1 bg-gradient-to-r from-rose-600/75 to-orange-600/75 hover:from-rose-500/85 hover:to-orange-500/85 border border-rose-400/30 text-white text-xs font-medium py-2 px-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-2">
+        <span id="rec-indicator" class="w-2 h-2 rounded-full bg-amber-200 hidden rec-dot"></span>
+        <span id="rec-label">Record (.webm)</span>
+      </button>
+      <span id="rec-timer" class="hidden font-mono text-xs text-rose-300 bg-black/40 px-2 py-2 rounded-xl border border-rose-400/20">00:00</span>
+    </div>
+
+    <p class="mt-2.5 text-[10px] text-rose-200/45 text-center leading-snug">
+      Drag / Arrows / WASD to move &middot; Scroll / Pinch / +/- to zoom &middot; R to reset
+    </p>
+  </aside>
+
+  <script>
+    (() => {
+      // =====================================================================
+      // 1. MULTILINGUAL "I LOVE YOU" PHRASES & STATE
+      // =====================================================================
+      const DEFAULT_PHRASES = [
+        'I love you',
+        'I love you',
+        'I love you',
+        'I love you',
+        "Je t'aime",
+        'Te amo',
+        'Ti amo',
+        'I love you',
+        '사랑합니다',
+        '愛してる',
+        '我爱你',
+        "Σ' αγαπώ",
+        'I love you',
+        'Ich liebe dich',
+        'Kocham cię',
+        'Szeretlek',
+        'Я тебя люблю',
+        'Eu te amo',
+        'আমি তোমায় ভালোবাসি',
+        'मैं तुमसे प्यार करता हूँ',
+        'أحبك',
+        'Seni seviyorum',
+        'Ik hou van jou',
+        'Te quiero'
+      ];
+
+      let activePhrases = [...DEFAULT_PHRASES];
+      let currentImg = null;
+
+      const canvas = document.getElementById('main-canvas');
+      const ctx = canvas.getContext('2d');
+
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // Virtual portrait world dimensions (aspect-matched on load)
+      let portraitW = 719;
+      let portraitH = 1280;
+
+      // Smooth 2D camera state (pan in portrait units + zoom relative to "fit")
+      const cam = {
+        x: 0,
+        y: 0,
+        zoom: 1.0,
+        targetX: 0,
+        targetY: 0,
+        targetZoom: 1.0,
+        minZoom: 0.6,
+        maxZoom: 14.0
+      };
+
+      const state = {
+        isPlaying: true,
+        progress: 0.0,     // 0 = scrambled words, 1 = complete portrait
+        duration: 10.5,    // seconds
+        glow: 0.45,
+        ready: false,
+        panelCollapsed: false,
+        uiHidden: false
+      };
+
+      // Word particles array
+      let words = [];
+      // Offscreen high-res settled portrait buffer for ultra-fast panning at moderate zoom
+      let settledCanvas = null;
+      let glowCanvas = null;
+      const SETTLED_SCALE = 2.0; // crisp 2x buffer before switching to infinite live vectors
+
+      // Ambient drifting background words (similar to burning_heart.html atmosphere)
+      const ambient = Array.from({ length: 28 }, (_, i) => ({
+        phrase: DEFAULT_PHRASES[i % DEFAULT_PHRASES.length],
+        x: Math.random(),
+        y: Math.random(),
+        speed: 0.008 + Math.random() * 0.014,
+        phase: Math.random() * Math.PI * 2,
+        size: 13 + Math.random() * 9,
+        alpha: 0.07 + Math.random() * 0.11
+      }));
+
+      const heldKeys = new Set();
+
+      const easeInOutCubic = (x) =>
+        x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const lerp = (a, b, t) => a + (b - a) * t;
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.style.opacity = '1';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => (el.style.opacity = '0'), 2500);
+      }
+
+      // Compute pixel scale so zoom=1 fits the portrait neatly in viewport
+      function getFitScale() {
+        return Math.min((viewW * 0.90) / portraitW, (viewH * 0.92) / portraitH);
+      }
+
+      function resize() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(viewW * dpr);
+        canvas.height = Math.floor(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // =====================================================================
+      // 2. SAMPLE IMAGE & BUILD WORD PARTICLES + SETTLED BUFFER
+      // =====================================================================
+      function sampleColor(data, w, h, fx, fy) {
+        const x = clamp(Math.round(fx), 0, w - 1);
+        const y = clamp(Math.round(fy), 0, h - 1);
+        const i = (y * w + x) * 4;
+        return [data[i], data[i + 1], data[i + 2]];
+      }
+
+      function boostRGB(r, g, b) {
+        const rn = r / 255;
+        const gn = g / 255;
+        const bn = b / 255;
+        const lum = 0.299 * rn + 0.587 * gn + 0.114 * bn;
+        const lifted = Math.pow(lum, 0.86);
+        const gain = lum > 0.004 ? lifted / lum : 1.0;
+        const sat = 1.18;
+        let rr = lifted + (rn * gain - lifted) * sat;
+        let gg = lifted + (gn * gain - lifted) * sat;
+        let bb = lifted + (bn * gain - lifted) * sat;
+        // Soft floor so even deep shadows stay delicately readable up close
+        const floor = 0.05;
+        return [
+          Math.round(clamp(rr, floor, 1) * 255),
+          Math.round(clamp(gg, floor * 0.7, 1) * 255),
+          Math.round(clamp(bb, floor * 0.75, 1) * 255),
+          lum
+        ];
+      }
+
+      function rgbCss(r, g, b) {
+        return `rgb(${r},${g},${b})`;
+      }
+
+      function buildPortrait(img) {
+        currentImg = img;
+        portraitW = img.naturalWidth || 719;
+        portraitH = img.naturalHeight || 1280;
+
+        // Sampling canvas
+        const sW = 240;
+        const sH = Math.max(80, Math.round(sW * (portraitH / portraitW)));
+        const off = document.createElement('canvas');
+        off.width = sW;
+        off.height = sH;
+        const octx = off.getContext('2d');
+        octx.drawImage(img, 0, 0, sW, sH);
+
+        let data;
+        try {
+          data = octx.getImageData(0, 0, sW, sH).data;
+        } catch (err) {
+          document.getElementById('fallback-banner').classList.remove('hidden');
+          document.getElementById('status-label').textContent = 'Select image to continue';
+          return false;
+        }
+        document.getElementById('fallback-banner').classList.add('hidden');
+
+        // Staggered horizontal rows of readable words
+        // Effective horizontal resolution is tripled because each word has a 3-color L→M→R gradient!
+        const rows = 112;
+        const rowH = portraitH / rows;
+        const fontSize = rowH * 1.08;
+        const halfW = portraitW * 0.5;
+        const halfH = portraitH * 0.5;
+
+        // Measure typical phrase widths to pack rows tightly with slight artistic overlap
+        octx.font = `700 ${fontSize}px "Inter", "Segoe UI", sans-serif`;
+        const measuredWidths = activePhrases.map((p) => octx.measureText(p).width);
+
+        words = [];
+        for (let r = 0; r < rows; r++) {
+          const y = (r + 0.5) * rowH - halfH;
+          const vFrac = (r + 0.5) / rows;
+          const fy = vFrac * (sH - 1);
+
+          let cursorX = -halfW + (r % 2 === 1 ? -fontSize * 1.15 : 0);
+          while (cursorX < halfW + fontSize * 0.5) {
+            const pIdx = Math.floor(Math.random() * activePhrases.length);
+            const phrase = activePhrases[pIdx];
+            const pw = Math.max(fontSize * 1.4, measuredWidths[pIdx]);
+            const x = cursorX + pw * 0.5;
+            const uCenter = (x + halfW) / portraitW;
+            const uSpan = (pw * 0.36) / portraitW;
+
+            const cL = boostRGB(...sampleColor(data, sW, sH, (uCenter - uSpan) * sW, fy));
+            const cM = boostRGB(...sampleColor(data, sW, sH, uCenter * sW, fy));
+            const cR = boostRGB(...sampleColor(data, sW, sH, (uCenter + uSpan) * sW, fy));
+            const lum = (cL[3] + cM[3] + cR[3]) / 3;
+
+            // Scrambled starting position radiating around the viewport
+            const sAng = Math.random() * Math.PI * 2;
+            const sDist = Math.max(portraitW, portraitH) * (0.42 + Math.random() * 0.65);
+            const startX = Math.cos(sAng) * sDist;
+            const startY = Math.sin(sAng) * sDist;
+
+            // Face / center arrives FIRST; hair, drape & fairy lights sweep in right behind
+            const centerDist = Math.hypot(uCenter - 0.5, (vFrac - 0.42) * 1.1);
+            const arriveStart = Math.min(0.38, centerDist * 0.52) + Math.random() * 0.14;
+            const arriveEnd = Math.min(0.98, arriveStart + 0.36 + Math.random() * 0.16);
+
+            words.push({
+              phrase,
+              pw,
+              x,
+              y,
+              startX,
+              startY,
+              startRot: (Math.random() - 0.5) * 1.8,
+              swirl: (0.4 + Math.random() * 0.7) * (Math.random() > 0.5 ? 1 : -1),
+              arriveStart,
+              arriveEnd,
+              phase: Math.random() * Math.PI * 2,
+              fontSize: fontSize * (0.94 + Math.random() * 0.12),
+              cL: rgbCss(cL[0], cL[1], cL[2]),
+              cM: rgbCss(cM[0], cM[1], cM[2]),
+              cR: rgbCss(cR[0], cR[1], cR[2]),
+              bright: lum > 0.72
+            });
+
+            // Tight horizontal advance for lush legible tapestry
+            cursorX += pw * 0.90 + fontSize * 0.14;
+          }
+        }
+
+        // Pre-render ultra-crisp 2x settled canvas & soft bloom glow canvas
+        rebuildSettledBuffers();
+        resetView(true);
+        state.ready = true;
+        document.getElementById('status-label').textContent = `Act I · Scrambled (${words.length.toLocaleString()} words)`;
+        return true;
+      }
+
+      function drawWord(targetCtx, w, x, y, rot, scale, mixAmt) {
+        targetCtx.save();
+        targetCtx.translate(x, y);
+        if (rot !== 0) targetCtx.rotate(rot);
+        if (scale !== 1) targetCtx.scale(scale, scale);
+
+        targetCtx.font = `700 ${w.fontSize}px "Inter", "Segoe UI", sans-serif`;
+        if (mixAmt >= 0.85) {
+          // Crisp 3-stop horizontal gradient across the exact letters of each word!
+          const grad = targetCtx.createLinearGradient(-w.pw * 0.5, 0, w.pw * 0.5, 0);
+          grad.addColorStop(0, w.cL);
+          grad.addColorStop(0.5, w.cM);
+          grad.addColorStop(1, w.cR);
+          targetCtx.fillStyle = grad;
+        } else {
+          // While scrambled, warm rose-gold tint transitions smoothly into true portrait color
+          targetCtx.fillStyle = mixAmt < 0.35 ? '#ff9d8c' : w.cM;
+        }
+        targetCtx.fillText(w.phrase, 0, 0);
+        targetCtx.restore();
+      }
+
+      function rebuildSettledBuffers() {
+        const bw = Math.round(portraitW * SETTLED_SCALE);
+        const bh = Math.round(portraitH * SETTLED_SCALE);
+        settledCanvas = document.createElement('canvas');
+        settledCanvas.width = bw;
+        settledCanvas.height = bh;
+        const sctx = settledCanvas.getContext('2d');
+        sctx.scale(SETTLED_SCALE, SETTLED_SCALE);
+        sctx.translate(portraitW * 0.5, portraitH * 0.5);
+        sctx.textAlign = 'center';
+        sctx.textBaseline = 'middle';
+
+        for (let i = 0; i < words.length; i++) {
+          const w = words[i];
+          drawWord(sctx, w, w.x, w.y, 0, 1, 1);
+        }
+
+        // Low-res blurred glow pass (creates soft fairy-light aura at zero runtime cost!)
+        glowCanvas = document.createElement('canvas');
+        glowCanvas.width = Math.round(bw * 0.28);
+        glowCanvas.height = Math.round(bh * 0.28);
+        const gctx = glowCanvas.getContext('2d');
+        gctx.filter = 'blur(8px)';
+        gctx.drawImage(settledCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
+      }
+
+      function updateWordPhrasesOnly() {
+        if (!currentImg) return;
+        const savedProgress = state.progress;
+        buildPortrait(currentImg);
+        state.progress = savedProgress;
+        document.getElementById('progress-slider').value = (savedProgress * 100).toFixed(1);
+        document.getElementById('progress-label').textContent = `${Math.round(savedProgress * 100)}%`;
+      }
+
+      function loadURL(url) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          if (buildPortrait(img)) {
+            state.progress = 0;
+            state.isPlaying = true;
+            document.getElementById('play-pause-label').textContent = 'Pause';
+          }
+        };
+        img.onerror = () => {
+          document.getElementById('fallback-banner').classList.remove('hidden');
+          document.getElementById('status-label').textContent = 'Could not load portait.jpeg';
+        };
+        img.src = url;
+      }
+
+      function loadFile(file) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            buildPortrait(img);
+            state.progress = 0;
+            state.isPlaying = true;
+            document.getElementById('play-pause-label').textContent = 'Pause';
+            showToast(`Loaded ${file.name}`);
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      loadURL('./portait.jpeg');
+
+      // =====================================================================
+      // 3. SMOOTH 2D PAN & CURSOR-CENTERED ZOOM (Mouse, Touch, Keyboard, UI)
+      // =====================================================================
+      const zoomSlider = document.getElementById('zoom-slider');
+      const zoomVal = document.getElementById('zoom-val');
+
+      function syncZoomUI() {
+        zoomSlider.value = cam.targetZoom.toFixed(2);
+        zoomVal.textContent = `${cam.targetZoom.toFixed(1)}×`;
+      }
+
+      function resetView(instant = false) {
+        cam.targetX = 0;
+        cam.targetY = 0;
+        cam.targetZoom = 1.0;
+        if (instant) {
+          cam.x = 0;
+          cam.y = 0;
+          cam.zoom = 1.0;
+        }
+        syncZoomUI();
+      }
+
+      function panByScreenPx(dx, dy) {
+        const worldPerPx = 1 / (getFitScale() * cam.targetZoom);
+        cam.targetX += dx * worldPerPx;
+        cam.targetY += dy * worldPerPx;
+      }
+
+      function zoomAtScreenPoint(factor, sx, sy) {
+        const fit = getFitScale();
+        const oldZoom = cam.targetZoom;
+        const newZoom = clamp(oldZoom * factor, cam.minZoom, cam.maxZoom);
+        if (newZoom === oldZoom) return;
+
+        // Keep the exact word under the cursor anchored while zooming!
+        const wx = (sx - viewW * 0.5) / (fit * oldZoom) + cam.targetX;
+        const wy = (sy - viewH * 0.5) / (fit * oldZoom) + cam.targetY;
+        cam.targetZoom = newZoom;
+        cam.targetX = wx - (sx - viewW * 0.5) / (fit * newZoom);
+        cam.targetY = wy - (sy - viewH * 0.5) / (fit * newZoom);
+        syncZoomUI();
+      }
+
+      // Pointer drag (pan up, down, left, right) + two-finger pinch zoom
+      const pointers = new Map();
+      let lastPinchDist = null;
+      let lastDrag = null;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointers.size === 1) {
+          lastDrag = { x: e.clientX, y: e.clientY };
+          canvas.classList.add('dragging');
+        } else if (pointers.size === 2) {
+          const pts = [...pointers.values()];
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastDrag = null;
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!pointers.has(e.pointerId)) return;
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointers.size === 1 && lastDrag) {
+          const dx = e.clientX - lastDrag.x;
+          const dy = e.clientY - lastDrag.y;
+          panByScreenPx(-dx, -dy);
+          lastDrag = { x: e.clientX, y: e.clientY };
+        } else if (pointers.size === 2) {
+          const pts = [...pointers.values()];
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const midX = (pts[0].x + pts[1].x) * 0.5;
+          const midY = (pts[0].y + pts[1].y) * 0.5;
+          if (lastPinchDist && dist > 10) {
+            zoomAtScreenPoint(dist / lastPinchDist, midX, midY);
+          }
+          lastPinchDist = dist;
+        }
+      });
+
+      function endPointer(e) {
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) lastPinchDist = null;
+        if (pointers.size === 1) {
+          const pt = [...pointers.values()][0];
+          lastDrag = { x: pt.x, y: pt.y };
+        } else if (pointers.size === 0) {
+          lastDrag = null;
+          canvas.classList.remove('dragging');
+        }
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      // Mouse wheel zooms straight toward cursor
+      canvas.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          const factor = e.deltaY < 0 ? 1.16 : 1 / 1.16;
+          zoomAtScreenPoint(factor, e.clientX, e.clientY);
+        },
+        { passive: false }
+      );
+
+      // Double-click zooms in/out cleanly
+      canvas.addEventListener('dblclick', (e) => {
+        if (cam.targetZoom > 2.2) resetView();
+        else zoomAtScreenPoint(3.0, e.clientX, e.clientY);
+      });
+
+      // =====================================================================
+      // 4. UI CONTROLS, KEYBOARD & RECORDING
+      // =====================================================================
+      const progressSlider = document.getElementById('progress-slider');
+      const progressLabel = document.getElementById('progress-label');
+      const statusLabel = document.getElementById('status-label');
+      const statusDot = document.getElementById('status-dot');
+      const playPauseLabel = document.getElementById('play-pause-label');
+      const glowSlider = document.getElementById('glow-slider');
+      const glowVal = document.getElementById('glow-val');
+      const customInput = document.getElementById('custom-text-input');
+      const chkExclusive = document.getElementById('chk-exclusive');
+      const fileInput = document.getElementById('file-input');
+
+      progressSlider.addEventListener('input', (e) => {
+        state.progress = parseFloat(e.target.value) / 100;
+        progressLabel.textContent = `${Math.round(state.progress * 100)}%`;
+      });
+
+      document.getElementById('btn-play-pause').addEventListener('click', () => {
+        state.isPlaying = !state.isPlaying;
+        playPauseLabel.textContent = state.isPlaying ? 'Pause' : 'Play';
+      });
+
+      document.getElementById('btn-replay').addEventListener('click', () => {
+        state.progress = 0;
+        state.isPlaying = true;
+        playPauseLabel.textContent = 'Pause';
+        resetView();
+        showToast('Replaying word assembly');
+      });
+
+      document.getElementById('btn-reset-view').addEventListener('click', () => resetView());
+
+      zoomSlider.addEventListener('input', (e) => {
+        const z = parseFloat(e.target.value);
+        cam.targetZoom = z;
+        zoomVal.textContent = `${z.toFixed(1)}×`;
+      });
+
+      glowSlider.addEventListener('input', (e) => {
+        state.glow = parseFloat(e.target.value);
+        glowVal.textContent = state.glow.toFixed(2);
+      });
+
+      document.getElementById('btn-apply-text').addEventListener('click', () => {
+        const list = customInput.value
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+        if (list.length === 0) {
+          activePhrases = [...DEFAULT_PHRASES];
+          showToast('Restored default "I love you" phrases');
+        } else if (chkExclusive.checked) {
+          activePhrases = list;
+          showToast(`Using "${list.join(', ')}" exclusively`);
+        } else {
+          activePhrases = [...list, ...list, ...DEFAULT_PHRASES];
+          showToast(`Mixed ${list.length} custom phrase(s) into portrait`);
+        }
+        ambient.forEach((a, i) => (a.phrase = activePhrases[i % activePhrases.length]));
+        updateWordPhrasesOnly();
+      });
+
+      // D-pad & Zoom Buttons
+      document.querySelectorAll('[data-pan]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const d = btn.dataset.pan;
+          const step = Math.min(viewW, viewH) * 0.20;
+          if (d === 'up') panByScreenPx(0, -step);
+          else if (d === 'down') panByScreenPx(0, step);
+          else if (d === 'left') panByScreenPx(-step, 0);
+          else if (d === 'right') panByScreenPx(step, 0);
+          else if (d === 'reset') resetView();
+        });
+      });
+
+      document.querySelectorAll('[data-zoom]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const f = btn.dataset.zoom === 'in' ? 1.38 : 1 / 1.38;
+          zoomAtScreenPoint(f, viewW * 0.5, viewH * 0.5);
+        });
+      });
+
+      // Keyboard Navigation
+      window.addEventListener('keydown', (e) => {
+        if (document.activeElement === customInput) return;
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+          e.preventDefault();
+        }
+        if (e.code === 'KeyR') resetView();
+        else if (e.code === 'Space') {
+          state.isPlaying = !state.isPlaying;
+          playPauseLabel.textContent = state.isPlaying ? 'Pause' : 'Play';
+        } else if (e.key === '+' || e.key === '=') {
+          zoomAtScreenPoint(1.22, viewW * 0.5, viewH * 0.5);
+        } else if (e.key === '-' || e.key === '_') {
+          zoomAtScreenPoint(1 / 1.22, viewW * 0.5, viewH * 0.5);
+        }
+        heldKeys.add(e.code);
+      });
+      window.addEventListener('keyup', (e) => heldKeys.delete(e.code));
+
+      // File loader & drag-drop
+      document.getElementById('btn-load-photo').addEventListener('click', () => fileInput.click());
+      document.getElementById('btn-fallback-load').addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) loadFile(e.target.files[0]);
+        fileInput.value = '';
+      });
+
+      const dropOverlay = document.getElementById('drop-overlay');
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropOverlay.classList.add('active');
+      });
+      window.addEventListener('dragleave', (e) => {
+        if (e.relatedTarget === null) dropOverlay.classList.remove('active');
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropOverlay.classList.remove('active');
+        const f = e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f && f.type.startsWith('image/')) loadFile(f);
+      });
+
+      // UI Collapse / Hide
+      const controlPanel = document.getElementById('control-panel');
+      const iconChevron = document.getElementById('icon-chevron');
+      const btnHideUi = document.getElementById('btn-hide-ui');
+      const btnShowUi = document.getElementById('btn-show-ui');
+      const headerBadge = document.getElementById('header-badge');
+      const topActions = document.getElementById('top-actions');
+      const navPad = document.getElementById('nav-pad');
+
+      document.getElementById('btn-toggle-panel').addEventListener('click', () => {
+        state.panelCollapsed = !state.panelCollapsed;
+        controlPanel.style.opacity = state.panelCollapsed ? '0' : '1';
+        controlPanel.style.pointerEvents = state.panelCollapsed ? 'none' : 'auto';
+        controlPanel.style.transform = state.panelCollapsed ? 'translateY(16px)' : 'translateY(0)';
+        iconChevron.style.transform = state.panelCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+      });
+
+      btnHideUi.addEventListener('click', () => {
+        state.uiHidden = true;
+        headerBadge.style.opacity = '0';
+        topActions.style.opacity = '0';
+        topActions.style.pointerEvents = 'none';
+        controlPanel.style.opacity = '0';
+        controlPanel.style.pointerEvents = 'none';
+        navPad.style.opacity = '0';
+        navPad.style.pointerEvents = 'none';
+        btnShowUi.classList.remove('hidden');
+      });
+
+      btnShowUi.addEventListener('click', () => {
+        state.uiHidden = false;
+        headerBadge.style.opacity = '1';
+        topActions.style.opacity = '1';
+        topActions.style.pointerEvents = 'auto';
+        navPad.style.opacity = '1';
+        navPad.style.pointerEvents = 'auto';
+        if (!state.panelCollapsed) {
+          controlPanel.style.opacity = '1';
+          controlPanel.style.pointerEvents = 'auto';
+        }
+        btnShowUi.classList.add('hidden');
+      });
+
+      // WebM Recording
+      const btnRecord = document.getElementById('btn-record');
+      const recLabel = document.getElementById('rec-label');
+      const recIndicator = document.getElementById('rec-indicator');
+      const recTimer = document.getElementById('rec-timer');
+      let mediaRecorder = null;
+      let chunks = [];
+      let recInterval = null;
+      let recSec = 0;
+
+      btnRecord.addEventListener('click', () => {
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+          mediaRecorder.stop();
+          return;
+        }
+        try {
+          if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+            showToast('Video recording is not supported in this browser.');
+            return;
+          }
+          const stream = canvas.captureStream(30);
+          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+            ? 'video/webm;codecs=vp9'
+            : 'video/webm';
+          chunks = [];
+          mediaRecorder = new MediaRecorder(stream, { mimeType: mime });
+          mediaRecorder.ondataavailable = (e) => e.data && e.data.size > 0 && chunks.push(e.data);
+          mediaRecorder.onstop = () => {
+            clearInterval(recInterval);
+            recIndicator.classList.add('hidden');
+            recTimer.classList.add('hidden');
+            recLabel.textContent = 'Record (.webm)';
+            const blob = new Blob(chunks, { type: mime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `portrait-of-words-${Date.now()}.webm`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('Video saved!');
+          };
+          mediaRecorder.start();
+          recSec = 0;
+          recTimer.textContent = '00:00';
+          recIndicator.classList.remove('hidden');
+          recTimer.classList.remove('hidden');
+          recLabel.textContent = 'Stop';
+          recInterval = setInterval(() => {
+            recSec++;
+            const m = String(Math.floor(recSec / 60)).padStart(2, '0');
+            const s = String(recSec % 60).padStart(2, '0');
+            recTimer.textContent = `${m}:${s}`;
+          }, 1000);
+          showToast('Recording started…');
+        } catch (err) {
+          console.error(err);
+          showToast('Could not start video recording.');
+        }
+      });
+
+      // =====================================================================
+      // 5. MAIN 60 FPS RENDER LOOP
+      // =====================================================================
+      let lastTime = performance.now();
+
+      function render(now) {
+        requestAnimationFrame(render);
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const elapsed = now * 0.001;
+
+        // Smooth keyboard panning (Arrow keys / WASD)
+        let kx = 0, ky = 0;
+        if (heldKeys.has('ArrowLeft') || heldKeys.has('KeyA')) kx -= 1;
+        if (heldKeys.has('ArrowRight') || heldKeys.has('KeyD')) kx += 1;
+        if (heldKeys.has('ArrowUp') || heldKeys.has('KeyW')) ky -= 1;
+        if (heldKeys.has('ArrowDown') || heldKeys.has('KeyS')) ky += 1;
+        if (kx !== 0 || ky !== 0) {
+          const panSpeed = Math.min(viewW, viewH) * 0.85 * dt;
+          panByScreenPx(kx * panSpeed, ky * panSpeed);
+        }
+
+        // Smooth damping on camera pan & zoom
+        const damp = Math.min(1, dt * 11.0);
+        cam.x += (cam.targetX - cam.x) * damp;
+        cam.y += (cam.targetY - cam.y) * damp;
+        cam.zoom += (cam.targetZoom - cam.zoom) * damp;
+
+        // Advance assembly animation
+        if (state.ready && state.isPlaying && state.progress < 1.0) {
+          state.progress = Math.min(1.0, state.progress + dt / state.duration);
+          progressSlider.value = (state.progress * 100).toFixed(1);
+          progressLabel.textContent = `${Math.round(state.progress * 100)}%`;
+        }
+
+        if (state.ready) {
+          if (state.progress < 0.24) {
+            statusLabel.textContent = 'Act I · Scrambled Words';
+            statusDot.style.backgroundColor = '#fb923c';
+          } else if (state.progress < 0.96) {
+            statusLabel.textContent = 'Act II · Forming Portrait';
+            statusDot.style.backgroundColor = '#fb7185';
+          } else {
+            statusLabel.textContent = 'Complete · Drag / Arrows / Zoom';
+            statusDot.style.backgroundColor = '#4ade80';
+          }
+        }
+
+        // Background gradient
+        const bgGrad = ctx.createRadialGradient(
+          viewW * 0.5, viewH * 0.45, 0,
+          viewW * 0.5, viewH * 0.45, Math.max(viewW, viewH) * 0.72
+        );
+        bgGrad.addColorStop(0, '#2a070c');
+        bgGrad.addColorStop(0.55, '#100306');
+        bgGrad.addColorStop(1, '#050102');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Ambient floating background words
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const a of ambient) {
+          a.y -= a.speed * dt;
+          if (a.y < -0.06) {
+            a.y = 1.06;
+            a.x = Math.random();
+          }
+          const fade = Math.sin(clamp(a.y, 0, 1) * Math.PI);
+          ctx.font = `italic 500 ${a.size}px "Playfair Display", Georgia, serif`;
+          ctx.fillStyle = `rgba(255, 165, 145, ${(a.alpha * fade).toFixed(3)})`;
+          ctx.fillText(a.phrase, (a.x + Math.sin(elapsed * 0.4 + a.phase) * 0.025) * viewW, a.y * viewH);
+        }
+
+        if (!state.ready) return;
+
+        // World transform (flat 2D pan + zoom!)
+        const scale = getFitScale() * cam.zoom;
+        ctx.save();
+        ctx.translate(viewW * 0.5, viewH * 0.5);
+        ctx.scale(scale, scale);
+        ctx.translate(-cam.x, -cam.y);
+
+        // Soft glowing aura underneath once words converge
+        if (state.glow > 0 && state.progress > 0.35 && glowCanvas) {
+          const gAlpha = state.glow * clamp((state.progress - 0.35) / 0.55, 0, 1) * 0.62;
+          ctx.save();
+          ctx.globalAlpha = gAlpha;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.drawImage(glowCanvas, -portraitW * 0.5, -portraitH * 0.5, portraitW, portraitH);
+          ctx.restore();
+        }
+
+        if (state.progress >= 0.999) {
+          // Completely formed!
+          if (cam.zoom <= 2.3 && settledCanvas) {
+            // Ultra-fast 2x crisp cached bitmap
+            ctx.drawImage(settledCanvas, -portraitW * 0.5, -portraitH * 0.5, portraitW, portraitH);
+          } else {
+            // INFINITE vector sharpness when zoomed in close! (frustum-culled for 60 FPS)
+            const halfVisW = (viewW * 0.5) / scale + 60;
+            const halfVisH = (viewH * 0.5) / scale + 30;
+            const minX = cam.x - halfVisW;
+            const maxX = cam.x + halfVisW;
+            const minY = cam.y - halfVisH;
+            const maxY = cam.y + halfVisH;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (let i = 0; i < words.length; i++) {
+              const w = words[i];
+              if (w.x + w.pw * 0.5 < minX || w.x - w.pw * 0.5 > maxX || w.y < minY || w.y > maxY) continue;
+              drawWord(ctx, w, w.x, w.y, 0, 1, 1);
+            }
+          }
+        } else {
+          // Scrambled -> smoothly spiraling inward into the flat portrait!
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const prog = state.progress;
+          for (let i = 0; i < words.length; i++) {
+            const w = words[i];
+            const span = Math.max(0.08, w.arriveEnd - w.arriveStart);
+            const rawP = clamp((prog - w.arriveStart) / span, 0, 1);
+            const p = easeInOutCubic(rawP);
+
+            const ang = (1 - p) * w.swirl * Math.PI;
+            const cs = Math.cos(ang);
+            const sn = Math.sin(ang);
+            const bx = lerp(w.startX, w.x, p);
+            const by = lerp(w.startY, w.y, p);
+
+            const drift = (1 - p) * 24;
+            const x = bx * cs - by * sn + Math.sin(elapsed * 1.1 + w.phase) * drift;
+            const y = bx * sn + by * cs + Math.cos(elapsed * 1.0 + w.phase * 1.3) * drift;
+            const rot = (1 - p) * (w.startRot + Math.sin(elapsed * 0.6 + w.phase) * 0.35);
+            const sc = lerp(1.9, 1.0, p);
+
+            drawWord(ctx, w, x, y, rot, sc, p);
+          }
+        }
+
+        ctx.restore();
+      }
+
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>
