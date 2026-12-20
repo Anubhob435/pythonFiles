@@ -730,7 +730,9 @@
       return tex;
     }
 
-    // Fit any user-uploaded image cleanly into a 4:5 dark-vignetted canvas texture
+    // Fit any user-uploaded image cleanly into a 4:5 dark studio texture.
+    // Automatically strips border-connected pure-white cutout backgrounds (like potrait-2.jpeg)
+    // with soft edge feathering while preserving bright interior highlights (skin/eyes/jewelry).
     function createTextureFromImage(img) {
       const w = 800;
       const h = 1000;
@@ -742,26 +744,134 @@
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, w, h);
 
-      // Cover crop (center-aligned, slightly biased toward top for portraits)
+      // Contain fit for nearly-square cutouts so sleeves, hair & hands are never cropped
+      // Round to integer pixels so border pixels never blend half-transparently with black!
       const imgAspect = img.width / img.height;
       const targetAspect = w / h;
-      let sx = 0, sy = 0, sw = img.width, sh = img.height;
+      let dw = w, dh = h, dx = 0, dy = 0;
 
       if (imgAspect > targetAspect) {
-        sw = img.height * targetAspect;
-        sx = (img.width - sw) * 0.5;
+        dw = w;
+        dh = Math.round(w / imgAspect);
+        dy = Math.round((h - dh) * 0.5);
       } else {
-        sh = img.width / targetAspect;
-        sy = (img.height - sh) * 0.25;
+        dh = h;
+        dw = Math.round(h * imgAspect);
+        dx = Math.round((w - dw) * 0.5);
       }
 
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+      ctx.drawImage(img, dx, dy, dw, dh);
 
-      // Subtle edge vignette for clean framing (keeps face & shoulders bright!)
-      const vig = ctx.createRadialGradient(w * 0.5, h * 0.45, 290, w * 0.5, h * 0.5, 580);
+      // Border-connected flood fill removes only contiguous bright neutral cutout background
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const data = imageData.data;
+      const n = w * h;
+      const visited = new Uint8Array(n);
+      const bgMask = new Uint8Array(n);
+
+      function isWhiteBg(idx) {
+        const p = idx * 4;
+        const r = data[p];
+        const g = data[p + 1];
+        const b = data[p + 2];
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        return luma > 224 && (mx - mn) < 30;
+      }
+
+      // Check all 4 borders (inset by 1px to avoid any scaling edge seam)
+      const x0 = Math.max(0, dx);
+      const x1 = Math.min(w - 1, dx + dw - 1);
+      const y0 = Math.max(0, dy);
+      const y1 = Math.min(h - 1, dy + dh - 1);
+      const ix0 = Math.min(x1, x0 + 1);
+      const ix1 = Math.max(x0, x1 - 1);
+      const iy0 = Math.min(y1, y0 + 1);
+      const iy1 = Math.max(y0, y1 - 1);
+
+      let whiteBorderHits = 0;
+      let borderTotal = 0;
+      for (let x = ix0; x <= ix1; x += 4) {
+        borderTotal += 2;
+        if (isWhiteBg(iy0 * w + x)) whiteBorderHits++;
+        if (isWhiteBg(iy1 * w + x)) whiteBorderHits++;
+      }
+      for (let y = iy0; y <= iy1; y += 4) {
+        borderTotal += 2;
+        if (isWhiteBg(y * w + ix0)) whiteBorderHits++;
+        if (isWhiteBg(y * w + ix1)) whiteBorderHits++;
+      }
+
+      if (whiteBorderHits / Math.max(1, borderTotal) > 0.15) {
+        const stack = [];
+        for (let x = x0; x <= x1; x++) {
+          for (const sy of [y0, iy0, iy1, y1]) {
+            const idx = sy * w + x;
+            if (!visited[idx] && isWhiteBg(idx)) { visited[idx] = 1; stack.push(idx); }
+          }
+        }
+        for (let y = y0; y <= y1; y++) {
+          for (const sx of [x0, ix0, ix1, x1]) {
+            const idx = y * w + sx;
+            if (!visited[idx] && isWhiteBg(idx)) { visited[idx] = 1; stack.push(idx); }
+          }
+        }
+
+        while (stack.length > 0) {
+          const idx = stack.pop();
+          bgMask[idx] = 1;
+          const cx = idx % w;
+          const cy = (idx - cx) / w;
+          if (cx > x0) {
+            const ni = idx - 1;
+            if (!visited[ni] && isWhiteBg(ni)) { visited[ni] = 1; stack.push(ni); }
+          }
+          if (cx < x1) {
+            const ni = idx + 1;
+            if (!visited[ni] && isWhiteBg(ni)) { visited[ni] = 1; stack.push(ni); }
+          }
+          if (cy > y0) {
+            const ni = idx - w;
+            if (!visited[ni] && isWhiteBg(ni)) { visited[ni] = 1; stack.push(ni); }
+          }
+          if (cy < y1) {
+            const ni = idx + w;
+            if (!visited[ni] && isWhiteBg(ni)) { visited[ni] = 1; stack.push(ni); }
+          }
+        }
+
+        // Clear white cutout background + soft 2px hair-edge feather to remove white halo
+        for (let i = 0; i < n; i++) {
+          const p = i * 4;
+          if (bgMask[i]) {
+            data[p] = 0;
+            data[p + 1] = 0;
+            data[p + 2] = 0;
+          } else {
+            const cx = i % w;
+            const cy = (i - cx) / w;
+            let nearBg = 0;
+            if (cx > 0 && bgMask[i - 1]) nearBg++;
+            if (cx < w - 1 && bgMask[i + 1]) nearBg++;
+            if (cy > 0 && bgMask[i - w]) nearBg++;
+            if (cy < h - 1 && bgMask[i + w]) nearBg++;
+            if (nearBg > 0) {
+              const fade = nearBg >= 2 ? 0.30 : 0.56;
+              data[p] = Math.round(data[p] * fade);
+              data[p + 1] = Math.round(data[p + 1] * fade);
+              data[p + 2] = Math.round(data[p + 2] * fade);
+            }
+          }
+        }
+        ctx.putImageData(imageData, 0, 0);
+      }
+
+      // Soft edge vignette for polished framing without hiding shoulders or hair
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, 310, w * 0.5, h * 0.5, 610);
       vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(0.80, 'rgba(0,0,0,0.12)');
-      vig.addColorStop(1, 'rgba(0,0,0,0.68)');
+      vig.addColorStop(0.84, 'rgba(0,0,0,0.08)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.52)');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
 
@@ -837,37 +947,111 @@
     }
 
     // ---------------------------------------------------------
-    // 4. Custom GLSL Shaders (Portrait Mapping + Spotlight Reveal + 3D Float)
+    // 4. Custom GLSL Shaders (Overlapping 3D Layers + Drift + Hover Tilt)
     // ---------------------------------------------------------
     const vertexShader = /* glsl */ `
       attribute vec4 aAtlasRect;
       attribute vec3 aWordTint;
+      attribute vec4 aMotion; // x: phase, y: speed, z: baseZ layer, w: weight (2.0 = hero)
 
       uniform vec2 uPlaneSize;
       uniform vec2 uMouse;
       uniform float uSpotRadius;
       uniform float uSpotActive;
       uniform float uTime;
+      uniform float uCloseFactor; // 0 = full portrait, 1 = zoomed in close
+      uniform float uCamZ;        // current camera distance for clipping-safe 3D lift
 
       varying vec2 vAtlasUv;
       varying vec2 vPhotoUv;
       varying vec3 vWordTint;
       varying float vSpot;
+      varying float vLayerNorm;
+      varying float vShimmer;
+      varying float vSpec;
+
+      mat3 rotX(float a) {
+        float c = cos(a);
+        float s = sin(a);
+        return mat3(1.0, 0.0, 0.0,  0.0, c, -s,  0.0, s, c);
+      }
+
+      mat3 rotY(float a) {
+        float c = cos(a);
+        float s = sin(a);
+        return mat3(c, 0.0, s,  0.0, 1.0, 0.0,  -s, 0.0, c);
+      }
 
       void main() {
-        vec4 worldPos = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        float phase = aMotion.x;
+        float speed = aMotion.y;
+        float baseZ = aMotion.z;
+        float isHero = step(1.5, aMotion.w);
+        float layerSeed = isHero > 0.5 ? 1.0 : aMotion.w;
 
-        float dist = length(worldPos.xy - uMouse);
+        // Recover exact instance center and scale from instanceMatrix
+        vec3 instCenter = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float sx = length(instanceMatrix[0].xyz);
+        float sy = length(instanceMatrix[1].xyz);
+
+        // Very subtle living ambient drift (hero barely breathes so anchor stays locked)
+        float t = uTime * speed + phase;
+        float driftScale = mix(1.0, 0.10, isHero);
+        vec3 drift = vec3(
+          sin(t * 0.52) * 0.011 + cos(t * 0.27) * 0.005,
+          cos(t * 0.43 + phase * 0.7) * 0.008 + sin(t * 0.23) * 0.004,
+          sin(t * 0.65) * 0.012
+        ) * driftScale;
+
+        vec3 center = instCenter + vec3(drift.xy, baseZ + drift.z);
+
+        // Distance from hovered cursor in portrait XY plane
+        vec2 toWord = center.xy - uMouse;
+        float dist = length(toWord);
         float spot = smoothstep(uSpotRadius, 0.0, dist) * uSpotActive;
+        // Soft outer ring falloff for surrounding parallax/magnetic parting
+        float field = smoothstep(uSpotRadius * 1.45, 0.0, dist) * uSpotActive;
         vSpot = spot;
 
-        // Subtle 3D floating wave under the spotlight
-        float wave = sin(uTime * 3.2 + worldPos.x * 3.0 + worldPos.y * 3.4) * 0.055;
-        worldPos.z += spot * (0.28 + wave);
+        // Stronger, tactile 3D lift + subtle hover parting when zoomed in
+        // Clamped strictly against camera distance so lifted words never clip the near plane
+        float zoomBoost = mix(0.65, 1.38, uCloseFactor);
+        float hoverWave = sin(uTime * 3.1 + center.x * 2.8 + center.y * 3.2 + phase * 0.35) * 0.032;
+        float rawLift = spot * (0.28 * zoomBoost + hoverWave) + field * 0.042 * uCloseFactor;
+        float maxSafeLift = max(0.0, (uCamZ - center.z) * 0.42);
+        center.z += min(rawLift, maxSafeLift);
 
-        vPhotoUv = (worldPos.xy / uPlaneSize) + 0.5;
+        // Gently part adjacent words outward away from cursor on zoom-in for crisp 3D depth
+        vec2 dir = dist > 0.0001 ? (toWord / dist) : vec2(0.0);
+        center.xy += dir * (1.0 - spot) * field * (0.028 + 0.036 * uCloseFactor) * (1.0 - isHero * 0.85);
+
+        // Scale pop slightly under cursor
+        float popScale = 1.0 + spot * (0.08 + 0.14 * uCloseFactor);
+
+        // Subtle 3D pitch/yaw tilt facing slightly around the cursor position
+        vec2 normOff = clamp(toWord / max(uSpotRadius, 0.001), -1.0, 1.0);
+        float tiltAmp = (0.18 + 0.28 * uCloseFactor) * spot;
+        float rx = normOff.y * tiltAmp + sin(t * 0.9) * 0.03 * driftScale;
+        float ry = -normOff.x * tiltAmp + cos(t * 0.75) * 0.04 * driftScale;
+        mat3 tiltMat = rotY(ry) * rotX(rx);
+
+        // Specular sheen from virtual light positioned at cursor hovering above z=0.85
+        vec3 tiltedNormal = normalize(tiltMat * vec3(0.0, 0.0, 1.0));
+        vec3 lightDir = normalize(vec3(uMouse.xy - center.xy, 0.85));
+        vSpec = pow(max(dot(tiltedNormal, lightDir), 0.0), 6.0) * spot;
+
+        // Transform local quad vertex cleanly around word center
+        vec3 localScaled = vec3(position.x * sx * popScale, position.y * sy * popScale, 0.0);
+        vec3 worldXYZ = center + tiltMat * localScaled;
+        vec4 worldPos = modelMatrix * vec4(worldXYZ, 1.0);
+
+        // Per-pixel photo UV across every letter (crucial for razor-sharp portrait shading!)
+        vec2 photoXy = instCenter.xy + localScaled.xy;
+        vPhotoUv = (photoXy / uPlaneSize) + 0.5;
         vAtlasUv = aAtlasRect.xy + uv * aAtlasRect.zw;
         vWordTint = aWordTint;
+        vLayerNorm = clamp((baseZ + 0.10) / 0.20, 0.0, 1.0);
+        vShimmer = 0.90 + 0.10 * sin(uTime * 1.15 + phase * 1.7 + layerSeed * 4.0);
 
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -882,32 +1066,41 @@
       varying vec2 vPhotoUv;
       varying vec3 vWordTint;
       varying float vSpot;
+      varying float vLayerNorm;
+      varying float vShimmer;
+      varying float vSpec;
 
       void main() {
         // Boost thin glyph alpha so text stays crisp & bright both zoomed out and at 42x zoom
         float rawAlpha = texture2D(uAtlasTex, vAtlasUv).a;
         if (rawAlpha < 0.02) discard;
-        float textAlpha = pow(rawAlpha, 0.52);
+        float textAlpha = pow(rawAlpha, 0.54);
 
         vec3 photoRgb = texture2D(uPhotoTex, clamp(vPhotoUv, 0.0, 1.0)).rgb;
         float luma = dot(photoRgb, vec3(0.299, 0.587, 0.114));
 
         // High-contrast monochrome portrait base with lifted midtones so face reads clearly
-        float bw = smoothstep(0.03, 0.84, pow(max(luma, 0.0), 0.78));
-        vec3 portraitBw = vec3(bw * 1.15);
+        float bw = smoothstep(0.03, 0.86, pow(max(luma, 0.0), 0.82));
 
-        // Rich RGB colour + warm bloom lift inside cursor spotlight
-        vec3 vividPhoto = pow(max(photoRgb, vec3(0.0)), vec3(0.82)) * 1.48;
-        vec3 spotColor = vividPhoto + vec3(0.16, 0.06, 0.10) * vSpot;
+        // Subtle atmospheric depth separation between back & front overlapping layers
+        float depthTone = mix(0.76, 1.14, vLayerNorm);
+        vec3 portraitBw = vec3(bw * depthTone) * vShimmer;
+
+        // Rich RGB colour + warm bloom & specular sheen inside cursor spotlight
+        vec3 vividPhoto = pow(max(photoRgb, vec3(0.0)), vec3(0.82)) * 1.46;
+        vec3 spotColor = vividPhoto + vec3(0.18, 0.08, 0.12) * vSpot + vec3(0.32, 0.24, 0.22) * vSpec;
 
         vec3 finalColor = mix(portraitBw, spotColor, vSpot);
 
         // When zoomed all the way in, transition smoothly to vibrant pastel/gold typography
-        finalColor = mix(finalColor, vWordTint * 1.25, uZoomReveal);
+        vec3 zoomWordColor = vWordTint * mix(0.82, 1.32, vLayerNorm) * vShimmer + vec3(0.28, 0.22, 0.20) * vSpec;
+        finalColor = mix(finalColor, zoomWordColor, uZoomReveal);
 
-        // Readable silhouette + bright pop under spotlight or deep zoom
-        float baseVis = max(bw * 1.0, 0.09);
-        float visibility = mix(max(baseVis, vSpot * 1.0), 1.0, uZoomReveal);
+        // Keep dark backdrop clean while preserving subtle layered overlap depth
+        float layerAlpha = mix(0.56, 0.96, vLayerNorm);
+        float baseVis = max(bw * 0.92, 0.07) * layerAlpha;
+        float hoverVis = mix(baseVis, 1.0, vSpot * 0.94);
+        float visibility = mix(hoverVis, mix(0.62, 1.0, vLayerNorm), uZoomReveal);
 
         gl_FragColor = vec4(finalColor, clamp(textAlpha * visibility, 0.0, 1.0));
       }
@@ -956,11 +1149,19 @@
       let photoTex = createDefaultPortraitTexture();
 
       // Portrait grid dimensions (4:5 aspect ratio)
+      // Automatically sized from measured phrase widths to hit 8,000+ crisp overlapping phrases!
       const PLANE_W = 8.0;
       const PLANE_H = 10.0;
-      const ROW_H = 0.095;
-      const GAP_X = 0.024;
-      const rows = Math.floor(PLANE_H / ROW_H);
+      const avgAspect =
+        metadata.reduce((acc, m) => acc + m.aspect, 0) / metadata.length;
+      const TARGET_WORDS = 8200;
+      const H_ADVANCE_AVG = 0.80; // ~20% subtle horizontal overlap
+      const V_STEP_FACTOR = 0.68; // ~32% subtle vertical overlap
+      const ROW_H = Math.sqrt(
+        (PLANE_W * PLANE_H) / (TARGET_WORDS * avgAspect * H_ADVANCE_AVG * V_STEP_FACTOR)
+      );
+      const ROW_STEP = ROW_H * V_STEP_FACTOR;
+      const rows = Math.floor(PLANE_H / ROW_STEP);
       const centerRow = Math.floor(rows / 2);
 
       // Deterministic pseudo-random helper for balanced phrase distribution
@@ -970,60 +1171,130 @@
         return seed / 4294967296;
       }
 
+      const heroPhrase = metadata[0];
+      const heroW = ROW_H * 1.12 * heroPhrase.aspect;
+      const heroH = ROW_H * 1.12;
+      const heroY = (centerRow - rows / 2 + 0.5) * ROW_STEP;
+
+      function overlapsHero(cx, cy, w, h) {
+        return (
+          Math.abs(cx) < (heroW + w) * 0.44 &&
+          Math.abs(cy - heroY) < (heroH + h) * 0.36
+        );
+      }
+
       const placements = [];
       const rowBuckets = Array.from({ length: rows }, () => []);
 
       for (let r = 0; r < rows; r++) {
-        const y = (r - rows / 2 + 0.5) * ROW_H;
+        const baseY = (r - rows / 2 + 0.5) * ROW_STEP;
 
         if (r === centerRow) {
-          // Place English "I love you" dead-centre at (0, 0)
-          const centerPhrase = metadata[0];
-          const cw = ROW_H * centerPhrase.aspect;
-          const centerItem = { cx: 0, y, w: cw, h: ROW_H, phrase: centerPhrase, isHero: true };
+          // Place English "I love you" dead-centre at (0, heroY) on the front layer
+          const centerItem = {
+            cx: 0,
+            y: heroY,
+            w: heroW,
+            h: heroH,
+            baseZ: 0.08,
+            phase: 0,
+            speed: 0.7,
+            weight: 2.0,
+            phrase: heroPhrase,
+            isHero: true,
+          };
           placements.push(centerItem);
           rowBuckets[r].push(centerItem);
 
-          // Pack rightward from centre
-          let rx = cw * 0.5 + GAP_X;
+          // Pack outward right with slight organic overlap
+          let rx = heroW * 0.52;
           while (rx < PLANE_W * 0.5) {
             const p = metadata[1 + Math.floor(rand() * (metadata.length - 1))];
-            const w = ROW_H * p.aspect;
-            if (rx + w <= PLANE_W * 0.5) {
-              const item = { cx: rx + w * 0.5, y, w, h: ROW_H, phrase: p, isHero: false };
+            const scaleVar = 0.88 + rand() * 0.24;
+            const h = ROW_H * scaleVar;
+            const w = h * p.aspect;
+            const cx = rx + w * 0.5;
+            if (rx + w <= PLANE_W * 0.52) {
+              const jy = (rand() - 0.5) * ROW_STEP * 0.34;
+              const item = {
+                cx,
+                y: baseY + jy,
+                w,
+                h,
+                baseZ: (rand() - 0.5) * 0.20,
+                phase: rand() * Math.PI * 2,
+                speed: 0.70 + rand() * 0.75,
+                weight: rand(),
+                phrase: p,
+                isHero: false,
+              };
               placements.push(item);
               rowBuckets[r].push(item);
             }
-            rx += w + GAP_X;
+            rx += w * (0.70 + rand() * 0.20);
           }
 
-          // Pack leftward from centre
-          let lx = -cw * 0.5 - GAP_X;
+          // Pack outward left with slight organic overlap
+          let lx = -heroW * 0.52;
           while (lx > -PLANE_W * 0.5) {
             const p = metadata[1 + Math.floor(rand() * (metadata.length - 1))];
-            const w = ROW_H * p.aspect;
-            if (lx - w >= -PLANE_W * 0.5) {
-              const item = { cx: lx - w * 0.5, y, w, h: ROW_H, phrase: p, isHero: false };
+            const scaleVar = 0.88 + rand() * 0.24;
+            const h = ROW_H * scaleVar;
+            const w = h * p.aspect;
+            const cx = lx - w * 0.5;
+            if (lx - w >= -PLANE_W * 0.52) {
+              const jy = (rand() - 0.5) * ROW_STEP * 0.34;
+              const item = {
+                cx,
+                y: baseY + jy,
+                w,
+                h,
+                baseZ: (rand() - 0.5) * 0.20,
+                phase: rand() * Math.PI * 2,
+                speed: 0.70 + rand() * 0.75,
+                weight: rand(),
+                phrase: p,
+                isHero: false,
+              };
               placements.push(item);
               rowBuckets[r].push(item);
             }
-            lx -= w + GAP_X;
+            lx -= w * (0.70 + rand() * 0.20);
           }
         } else {
-          // Offset starting x slightly per row for organic typographic flow
-          let x = -PLANE_W * 0.5 + (r % 3) * 0.035;
-          while (x < PLANE_W * 0.5) {
+          // Stagger & slightly overlap rows horizontally and vertically for rich layered tapestry
+          let x = -PLANE_W * 0.52 + ((r % 3) * 0.05 - rand() * 0.04);
+          while (x < PLANE_W * 0.52) {
             const p = metadata[Math.floor(rand() * metadata.length)];
-            const w = ROW_H * p.aspect;
-            if (x + w <= PLANE_W * 0.5) {
-              const item = { cx: x + w * 0.5, y, w, h: ROW_H, phrase: p, isHero: false };
+            const scaleVar = 0.86 + rand() * 0.28;
+            const h = ROW_H * scaleVar;
+            const w = h * p.aspect;
+            const cx = x + w * 0.5;
+            const jy = (rand() - 0.5) * ROW_STEP * 0.36;
+            const cy = baseY + jy;
+            if (x + w <= PLANE_W * 0.54 && !overlapsHero(cx, cy, w, h)) {
+              const item = {
+                cx,
+                y: cy,
+                w,
+                h,
+                baseZ: (rand() - 0.5) * 0.20,
+                phase: rand() * Math.PI * 2,
+                speed: 0.65 + rand() * 0.85,
+                weight: rand(),
+                phrase: p,
+                isHero: false,
+              };
               placements.push(item);
               rowBuckets[r].push(item);
             }
-            x += w + GAP_X;
+            x += w * (0.70 + rand() * 0.20);
           }
         }
       }
+
+      // Sort back-to-front by Z layer so overlapping alpha blending feels truly dimensional
+      placements.sort((a, b) => a.baseZ - b.baseZ);
 
       const count = placements.length;
       document.getElementById('hud-words').textContent = count.toLocaleString();
@@ -1041,12 +1312,14 @@
       const geo = new THREE.PlaneGeometry(1, 1);
       const atlasRects = new Float32Array(count * 4);
       const wordTints = new Float32Array(count * 3);
+      const motionData = new Float32Array(count * 4);
 
       const material = new THREE.ShaderMaterial({
         vertexShader,
         fragmentShader,
         transparent: true,
         depthWrite: false,
+        side: THREE.DoubleSide,
         uniforms: {
           uAtlasTex: { value: atlasTex },
           uPhotoTex: { value: photoTex },
@@ -1056,6 +1329,8 @@
           uSpotActive: { value: 0.0 },
           uTime: { value: 0.0 },
           uZoomReveal: { value: 1.0 },
+          uCloseFactor: { value: 1.0 },
+          uCamZ: { value: 0.22 },
         },
       });
 
@@ -1075,16 +1350,18 @@
           ? new THREE.Color('#ffe599')
           : PALETTE[i % PALETTE.length];
         wordTints.set([tint.r, tint.g, tint.b], i * 3);
+        motionData.set([p.phase, p.speed, p.baseZ, p.weight], i * 4);
       });
 
       geo.setAttribute('aAtlasRect', new THREE.InstancedBufferAttribute(atlasRects, 4));
       geo.setAttribute('aWordTint', new THREE.InstancedBufferAttribute(wordTints, 3));
+      geo.setAttribute('aMotion', new THREE.InstancedBufferAttribute(motionData, 4));
       scene.add(mesh);
 
       // ---------------------------------------------------------
       // 6. Camera Zoom, Choreographed Tour & Interactive Spotlight
       // ---------------------------------------------------------
-      const Z_MIN = 0.24; // ~45x zoomed onto English "I love you"
+      const Z_MIN = 0.22; // crisp macro zoom onto English "I love you" with clean 3D headroom
       function computeZMax() {
         const vFov = (camera.fov * Math.PI) / 180;
         const fitH = (PLANE_H * 1.12) / (2 * Math.tan(vFov / 2));
@@ -1102,7 +1379,9 @@
       let currentZoomT = 0.0;
       let lastZoomT = 0.0;
       let targetCamX = 0;
-      let targetCamY = 0;
+      let targetCamY = heroY;
+      let smoothCamX = 0;
+      let smoothCamY = heroY;
 
       // Spotlight & drag-pan state
       let userPointerActive = false;
@@ -1115,6 +1394,8 @@
 
       const targetSpot = new THREE.Vector2(0, 0);
       const smoothSpot = new THREE.Vector2(0, 0);
+      const pointerNdc = new THREE.Vector2(0, 0);
+      const smoothPointerNdc = new THREE.Vector2(0, 0);
       let spotStrength = 0.0;
 
       const raycaster = new THREE.Raycaster();
@@ -1161,16 +1442,25 @@
       }
 
       function updateTooltipFromWorld(wx, wy, screenX, screenY) {
-        const rowIdx = Math.floor((wy + PLANE_H * 0.5) / ROW_H);
-        const bucket = rowBuckets[rowIdx];
-        if (!bucket) {
-          tooltipEl.style.opacity = '0';
-          return;
-        }
+        const rowIdx = Math.floor((wy + PLANE_H * 0.5) / ROW_STEP);
+        let hovered = null;
+        let bestZ = -Infinity;
 
-        const hovered = bucket.find(
-          (p) => Math.abs(wx - p.cx) <= p.w * 0.52 && Math.abs(wy - p.y) <= p.h * 0.52
-        );
+        for (let dr = -1; dr <= 1; dr++) {
+          const bucket = rowBuckets[rowIdx + dr];
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const p = bucket[i];
+            if (
+              Math.abs(wx - p.cx) <= p.w * 0.50 &&
+              Math.abs(wy - p.y) <= p.h * 0.46 &&
+              p.baseZ > bestZ
+            ) {
+              bestZ = p.baseZ;
+              hovered = p;
+            }
+          }
+        }
 
         if (hovered) {
           tooltipLang.textContent = hovered.phrase.lang;
@@ -1183,10 +1473,11 @@
       }
 
       function handlePointer(clientX, clientY) {
-        const ndc = new THREE.Vector2(
-          (clientX / window.innerWidth) * 2 - 1,
-          -(clientY / window.innerHeight) * 2 + 1
-        );
+        const ndcX = (clientX / window.innerWidth) * 2 - 1;
+        const ndcY = -(clientY / window.innerHeight) * 2 + 1;
+        pointerNdc.set(ndcX, ndcY);
+
+        const ndc = new THREE.Vector2(ndcX, ndcY);
         raycaster.setFromCamera(ndc, camera);
 
         if (raycaster.ray.intersectPlane(hitPlane, hitPoint)) {
@@ -1254,6 +1545,7 @@
 
       window.addEventListener('pointerleave', () => {
         userPointerActive = false;
+        pointerNdc.set(0, 0);
         tooltipEl.style.opacity = '0';
       });
 
@@ -1328,13 +1620,13 @@
       window.addEventListener('keyup', (e) => heldKeys.delete(e.code));
 
       // Subtle typing GLSL code overlay
-      const CODE_SNIPPET = `// fragment.glsl — colour reveal & zoom blend
-float luma = dot(photoRgb, vec3(0.299, 0.587, 0.114));
-float bw = smoothstep(0.05, 0.88, luma);
-vec3 spot = vividPhoto + vec3(0.14, 0.06, 0.10) * vSpot;
-vec3 col = mix(vec3(bw), spot, vSpot);
-col = mix(col, vWordTint * 1.22, uZoomReveal);
-camera.position.z = Z_MIN * pow(Z_MAX / Z_MIN, t);`;
+      const CODE_SNIPPET = `// vertex.glsl — 3D overlap drift & cursor tilt
+vec3 drift = vec3(sin(t * 0.52), cos(t * 0.43), sin(t * 0.65));
+center.z += baseZ + spot * (0.34 * zoomBoost + hoverWave);
+mat3 tilt = rotY(-normOff.x * amp) * rotX(normOff.y * amp);
+// fragment.glsl — depth layers & specular sheen
+vec3 spotCol = vividPhoto + vec3(0.32, 0.24, 0.22) * vSpec;
+vec3 col = mix(portraitBw * depthTone, spotCol, vSpot);`;
       const codeTextEl = document.getElementById('code-text');
       let typedIdx = 0;
       let codePaused = false;
@@ -1352,7 +1644,7 @@ camera.position.z = Z_MIN * pow(Z_MAX / Z_MIN, t);`;
         }
       }, 38);
 
-      // Try loading ./portait.jpeg automatically on HTTP/GitHub Pages; keep built-in portrait on file://
+      // Try loading ./potrait-2.jpeg automatically on HTTP/GitHub Pages; keep built-in portrait on file://
       try {
         const autoImg = new Image();
         autoImg.crossOrigin = 'anonymous';
@@ -1362,7 +1654,7 @@ camera.position.z = Z_MIN * pow(Z_MAX / Z_MIN, t);`;
           material.uniforms.uPhotoTex.value = createTextureFromImage(autoImg);
           if (oldTex) oldTex.dispose();
         };
-        autoImg.src = './portait.jpeg';
+        autoImg.src = './potrait-2.jpeg';
       } catch (_) {}
 
       btnCinematic.addEventListener('click', () => {
@@ -1422,6 +1714,22 @@ camera.position.z = Z_MIN * pow(Z_MAX / Z_MIN, t);`;
       // Fade out loader
       document.getElementById('loader').classList.add('hidden');
 
+      // Choreographed spotlight keypoints tailored to potrait-2.jpeg
+      // (double-heart necklace -> eyes -> smile -> sunlit hair -> burgundy knot -> hands -> pull-back)
+      const TOUR_STOPS = [
+        { x: -0.08, y: -0.34, z: 0.72 }, // Double-heart gold necklace
+        { x:  0.84, y:  2.68, z: 0.68 }, // Eyes looking right
+        { x:  0.96, y:  1.70, z: 0.70 }, // Warm smile & lips
+        { x: -0.80, y:  2.13, z: 0.74 }, // Sunlit hair sheen
+        { x:  0.00, y: -2.38, z: 0.74 }, // Burgundy dress knot
+        { x: -0.24, y: -3.74, z: 0.78 }, // Clasped hands
+        { x:  0.00, y:  0.00, z: 1.00 }, // Full portrait reveal
+      ];
+
+      function easeInOutCubic(x) {
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      }
+
       // ---------------------------------------------------------
       // 7. Render Loop
       // ---------------------------------------------------------
@@ -1455,50 +1763,87 @@ camera.position.z = Z_MIN * pow(Z_MAX / Z_MIN, t);`;
             // Phase 1: Hold zoomed in on English "I love you"
             currentZoomT = 0.0;
             targetCamX = 0;
-            targetCamY = 0;
+            targetCamY = heroY;
           } else if (tourElapsed < 5.2) {
             // Phase 2: Exponential zoom out to full B&W portrait
             const p = (tourElapsed - 1.6) / 3.6;
             currentZoomT = easeInOutExpo(p);
             targetCamX = 0;
-            targetCamY = 0;
+            targetCamY = THREE.MathUtils.lerp(heroY, 0, currentZoomT);
           } else if (tourElapsed < 13.8) {
-            // Phase 3: Spotlight colour tour across portrait features
+            // Phase 3: Choreographed spotlight colour tour across potrait-2.jpeg features
             const p = (tourElapsed - 5.2) / 8.6;
-            currentZoomT = 1.0 - Math.sin(p * Math.PI) * 0.24;
+            const seg = p * (TOUR_STOPS.length - 1);
+            const idx = Math.min(TOUR_STOPS.length - 2, Math.floor(seg));
+            const f = easeInOutCubic(seg - idx);
+            const a = TOUR_STOPS[idx];
+            const b = TOUR_STOPS[idx + 1];
+            currentZoomT = THREE.MathUtils.lerp(a.z, b.z, f);
 
             if (!userPointerActive) {
-              // Sweeps gently across eyes -> cheek -> lips -> earrings
-              const angle = p * Math.PI * 2.0;
               targetSpot.set(
-                Math.sin(angle) * 1.45,
-                0.75 + Math.cos(angle * 1.5) * 1.35
+                THREE.MathUtils.lerp(a.x, b.x, f),
+                THREE.MathUtils.lerp(a.y, b.y, f)
               );
-              desiredSpotActive = Math.sin(p * Math.PI);
+              // Smoothly fade spotlight in at start and out during final pull-back
+              const fadeIn = Math.min(1, p / 0.12);
+              const fadeOut = Math.min(1, (1 - p) / 0.14);
+              desiredSpotActive = Math.min(fadeIn, fadeOut);
             }
-            targetCamX = targetSpot.x * 0.16 * desiredSpotActive;
-            targetCamY = targetSpot.y * 0.16 * desiredSpotActive;
+            targetCamX = targetSpot.x * 0.22 * desiredSpotActive;
+            targetCamY = targetSpot.y * 0.22 * desiredSpotActive;
           } else if (tourElapsed < 16.8) {
             // Phase 4: Exponential zoom back into "I love you"
             const p = (tourElapsed - 13.8) / 3.0;
             currentZoomT = 1.0 - easeInOutExpo(p);
             targetCamX = 0;
-            targetCamY = 0;
+            targetCamY = THREE.MathUtils.lerp(0, heroY, 1.0 - currentZoomT);
           } else {
             currentZoomT = 0.0;
             targetCamX = 0;
-            targetCamY = 0;
+            targetCamY = heroY;
           }
         } else {
           currentZoomT = THREE.MathUtils.lerp(currentZoomT, manualZoomT, 0.12);
         }
 
-        // Apply exponential camera Z + smooth XY damping
+        // Smooth zoom-closeness factor (0 = full portrait, 1 = zoomed in close)
+        const closeFactor = easeInOutSine(THREE.MathUtils.clamp(1.0 - currentZoomT * 1.15, 0.0, 1.0));
+        material.uniforms.uCloseFactor.value = closeFactor;
+
+        // Shrink spotlight cone gracefully when zoomed in so 3D hover feels surgical
+        material.uniforms.uSpotRadius.value = THREE.MathUtils.lerp(
+          0.44,
+          1.85,
+          Math.pow(currentZoomT, 0.65)
+        );
+
+        // Smooth camera parallax tilt (gentle 3D orbit when hovering or zoomed in)
+        const desiredNdcX = userPointerActive
+          ? pointerNdc.x
+          : (cinematicMode ? Math.sin(elapsed * 0.45) * 0.35 : 0);
+        const desiredNdcY = userPointerActive
+          ? pointerNdc.y
+          : (cinematicMode ? Math.cos(elapsed * 0.37) * 0.28 : 0);
+        smoothPointerNdc.x = THREE.MathUtils.lerp(smoothPointerNdc.x, desiredNdcX, 0.07);
+        smoothPointerNdc.y = THREE.MathUtils.lerp(smoothPointerNdc.y, desiredNdcY, 0.07);
+
+        // Apply exponential camera Z + smooth XY damping (kept separate from 3D parallax offset!)
         const z = Z_MIN * Math.pow(Z_MAX / Z_MIN, currentZoomT);
-        camera.position.z = z;
-        camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, 0.09);
-        camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, 0.09);
-        camera.lookAt(camera.position.x, camera.position.y, 0);
+        const tiltAngleMax = THREE.MathUtils.lerp(0.085, 0.22, closeFactor); // ~5° wide -> ~12.6° close-up
+        smoothCamX = THREE.MathUtils.lerp(smoothCamX, targetCamX, 0.09);
+        smoothCamY = THREE.MathUtils.lerp(smoothCamY, targetCamY, 0.09);
+
+        const parallaxX = Math.sin(smoothPointerNdc.x * tiltAngleMax) * z;
+        const parallaxY = Math.sin(smoothPointerNdc.y * tiltAngleMax * 0.85) * z;
+        const parallaxZ = Math.max(
+          0.16,
+          Math.cos(smoothPointerNdc.x * tiltAngleMax) * Math.cos(smoothPointerNdc.y * tiltAngleMax * 0.85) * z
+        );
+
+        material.uniforms.uCamZ.value = parallaxZ;
+        camera.position.set(smoothCamX + parallaxX, smoothCamY + parallaxY, parallaxZ);
+        camera.lookAt(smoothCamX, smoothCamY, 0);
 
         // Velocity-driven radial zoom speed-blur during fast transitions
         const zoomVel = Math.abs(currentZoomT - lastZoomT) / Math.max(dt, 1e-3);
